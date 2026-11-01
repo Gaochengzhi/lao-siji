@@ -145,12 +145,16 @@ def _visible_speed(G, human_max):
     return min(float(np.nanmax(G["sp0"][ok])) if ok.any() else 0.0, human_max + VISIBLE_OVER)
 
 
+def _curve_limit(cor):
+    return np.sqrt(FOLLOW["a_lat"] / np.maximum(np.abs(cor.kap[20:]), 1e-4))
+
+
 def _target_speed(cor, path_v, v0, v_visible):
     """Target speed at arcs 0 .. 100 m: the curvature limit with comfortable-braking preview over the human's look-ahead speed, the visible one and v0."""
     pv = path_v[20:]
     n = len(pv)
     human = np.array([pv[i:min(n, i + HUMAN_LOOK_M + 1)].max() for i in range(n)])
-    limit = np.sqrt(FOLLOW["a_lat"] / np.maximum(np.abs(cor.kap[20:]), 1e-4))
+    limit = _curve_limit(cor)
     u = np.arange(n, dtype=np.float64)
     cap = np.array([np.min(np.sqrt(limit[i:] ** 2 + 2 * FOLLOW["b_comf"] * (u[i:] - u[i]))) for i in range(n)])
     return np.minimum.reduce([cap, np.maximum.reduce([human, np.full(n, v_visible), np.full(n, v0)]), np.full(n, V_MAX)])
@@ -201,8 +205,7 @@ def idm_profile(v0, target, leads, front, accel, clock=None):
 
 def _curve_cap(cor, v0):
     """(8,) arcs of the curvature-capped profile from v0 at comfort braking."""
-    b = FOLLOW["b_comf"]
-    limit = np.sqrt(FOLLOW["a_lat"] / np.maximum(np.abs(cor.kap[20:]), 1e-4))
+    b, limit = FOLLOW["b_comf"], _curve_limit(cor)
     u = np.arange(len(limit), dtype=np.float64)
     s, v, out = 0.0, float(v0), []
     for i in range(N_STEPS):

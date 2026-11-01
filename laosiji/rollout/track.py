@@ -43,17 +43,10 @@ class Track:
 
     def _stops(self):
         """(k, 3) station, start time, departure time of every logged stop."""
-        out, i, slow = [], 0, self.v < V_STOPPED
-        while i < len(slow):
-            if slow[i]:
-                j = i
-                while j + 1 < len(slow) and slow[j + 1]:
-                    j += 1
-                dep = np.flatnonzero((self.t > self.t[j]) & (self.v > V_DEPART))
-                out.append((float(self.s[i]), int(self.t[i]), int(self.t[dep[0]]) if len(dep) else np.iinfo(np.int64).max))
-                i = j + 1
-            else:
-                i += 1
+        out, edges = [], np.flatnonzero(np.diff(np.r_[0, (self.v < V_STOPPED).astype(int), 0]))
+        for i, j in zip(edges[::2], edges[1::2] - 1):
+            dep = np.flatnonzero((self.t > self.t[j]) & (self.v > V_DEPART))
+            out.append((float(self.s[i]), int(self.t[i]), int(self.t[dep[0]]) if len(dep) else np.iinfo(np.int64).max))
         return np.array(out, np.float64).reshape(-1, 3)
 
     def at(self, arc):
