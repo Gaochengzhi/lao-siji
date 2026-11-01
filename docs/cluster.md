@@ -13,8 +13,8 @@ python -m laosiji.cluster run jobs.json --log-dir logs/chain --cpus 8 --ram-gb 1
 A JSON list, in the format `python -m laosiji.chain` prints:
 
 ```json
-[{"name": "train", "cmd": ["python", "-m", "laosiji.train", "configs/t0_offline.toml", "--name", "t0"],
-  "gpu_gb": 30, "cpus": 8, "ram_gb": 64, "after": []}]
+[{"name": "a", "cmd": ["bash", "-c", "sleep 5"], "gpu_gb": 0.75, "cpus": 2, "ram_gb": 2, "after": []},
+ {"name": "c", "cmd": ["bash", "-c", "sleep 5"], "gpu_gb": 0, "cpus": 1, "ram_gb": 1, "after": ["a"]}]
 ```
 
 `gpu_gb` 0 is a CPU job. Job names use letters, digits, `_ . + -`. A job that can never fit, an unknown `after` or a cycle stops the run before anything starts.
