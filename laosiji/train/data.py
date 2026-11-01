@@ -109,7 +109,8 @@ def pool_draw(cfg) -> PoolDraw:
     p = w / w.sum()
     grp = wz["grp"].astype(str)
     rng = np.random.default_rng([seed, 0, 173])
-    probes = {g: np.sort(rng.choice(np.flatnonzero(grp == g), min(c.probe_rows, int((grp == g).sum())), replace=False)) for g in ("stand_r", "launch")}
+    probes = {g: np.sort(rng.choice(np.flatnonzero(grp == g), min(c.probe_rows, int((grp == g).sum())), replace=False))
+              for g in ("stand_r", "launch") if (grp == g).any()}
     is_self = mode == "self"
     held_logs = [g for g in sorted(set(logs[is_self])) if zlib.crc32(g.encode()) % 100 < c.held_pct]
     held = np.isin(logs, held_logs) & is_self
