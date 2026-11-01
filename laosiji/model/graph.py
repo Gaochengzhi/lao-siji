@@ -1,15 +1,12 @@
 """The shipped ONNX model as a PyTorch module: a direct interpreter of the graph.
 
-Every node runs as the matching torch op and initializers become parameters, so the numerics follow the graph exactly and any value the graph
-names can be fed or read. It is written for one sample, the graph's own batch-1 shapes; batching is `torch.func.vmap` over the sample axis
-(`run_batched`), which also keeps the hard-coded batch-1 reshapes valid. Only the ops of the policy part (after the vision encoder) are implemented.
-
-  dtype      compute dtype of the graph's float16 values; graph float32 values stay float32
-  trainable  initializer names that become requires_grad parameters (fp32 master copies)
+Every node runs as the matching torch op and initializers become parameters, so the numerics follow the graph and any
+value it names can be fed or read. `run` is written for one sample, the graph's own batch-1 shapes; batching is vmap over
+the sample axis (`run_batched`), which also keeps the hard-coded batch-1 reshapes valid. Graph float16 values are computed
+in float16, float32 values stay float32, trainable weights are float32 masters. Only the ops of the policy part (after
+the vision encoder) are implemented.
 """
 from __future__ import annotations
-
-from pathlib import Path
 
 import numpy as np
 import onnx
@@ -17,7 +14,7 @@ import torch
 import torch.nn.functional as F
 from onnx import numpy_helper
 
-ONNX_TO_TORCH = {1: torch.float32, 10: torch.float16, 7: torch.int64, 9: torch.bool, 2: torch.uint8, 6: torch.int32}
+DTYPE = torch.float16
 
 
 def _key(name: str) -> str:
@@ -25,105 +22,70 @@ def _key(name: str) -> str:
 
 
 class OnnxGraph(torch.nn.Module):
-    def __init__(self, path: str | Path, dtype=torch.float16, trainable=()):
+    def __init__(self, path, trainable=()):
         super().__init__()
-        g = onnx.load(str(path)).graph
-        self.dtype = dtype
+        graph = onnx.load(str(path)).graph
         self.params = torch.nn.ParameterDict()
-        self.cnames: set[str] = set()
-        self.ints: dict[str, list] = {}
-        trainable = set(trainable)
-        for t in g.initializer:
+        self.ints = {}
+        for t in graph.initializer:
             a = numpy_helper.to_array(t)
             if a.dtype.kind == "f":
-                tr = t.name in trainable
-                self.params[_key(t.name)] = torch.nn.Parameter(torch.from_numpy(a.astype(np.float32)).to(torch.float32 if tr else self._fdt(a)),
-                                                               requires_grad=tr)
+                dtype = DTYPE if a.dtype == np.float16 and t.name not in trainable else torch.float32
+                w = torch.from_numpy(a.astype(np.float32)).to(dtype)
+                self.params[_key(t.name)] = torch.nn.Parameter(w, requires_grad=t.name in trainable)
             else:
                 self.register_buffer("c_" + _key(t.name), torch.from_numpy(a.copy()), persistent=False)
-                self.cnames.add(t.name)
                 if a.dtype.kind in "iu" and a.ndim <= 1:
                     self.ints[t.name] = a.reshape(-1).tolist()
-        self.fnames = {t.name for t in g.initializer if numpy_helper.to_array(t).dtype.kind == "f"}
-        self.nodes = [(n.op_type, list(n.input), list(n.output),
-                       {a.name: onnx.helper.get_attribute_value(a) for a in n.attribute}) for n in g.node]
-        self.producer = {o: k for k, n in enumerate(self.nodes) for o in n[2]}
-        self._plans, self._drops = {}, {}
+        self.nodes = [(n.op_type, list(n.input), list(n.output), {a.name: onnx.helper.get_attribute_value(a) for a in n.attribute})
+                      for n in graph.node]
+        self.producer = {name: k for k, node in enumerate(self.nodes) for name in node[2]}
+        self.plans = {}
 
-    def _fdt(self, a):
-        return self.dtype if a.dtype == np.float16 else torch.float32
-
-    # ---- graph slicing ----
-    def plan(self, have: tuple, want: tuple):
+    def plan(self, have: tuple, want: tuple) -> list:
         """The nodes needed to compute `want` from the fed values `have`, in graph order."""
-        key = (have, want)
-        if key not in self._plans:
-            have_s, need, stack = set(have), set(), list(want)
+        if (have, want) not in self.plans:
+            needed, stack = set(), list(want)
             while stack:
-                v = stack.pop()
-                if v in have_s or v in self.fnames or v in self.cnames or v == "" or v in need:
-                    continue
-                if v not in self.producer:
-                    raise KeyError(f"value {v} is neither fed nor produced")
-                need.add(v)
-                stack.extend(self.nodes[self.producer[v]][1])
-            self._plans[key] = sorted({self.producer[v] for v in need})
-        return self._plans[key]
+                name = stack.pop()
+                if name in self.producer and name not in have and self.producer[name] not in needed:
+                    needed.add(self.producer[name])
+                    stack.extend(self.nodes[self.producer[name]][1])
+            self.plans[have, want] = sorted(needed)
+        return self.plans[have, want]
 
-    def _drop(self, key):
-        """Per node of plan(*key): the values no later node reads. run forgets them there, so a pass holds its live values only."""
-        if key not in self._drops:
-            last, want, d = {}, set(key[1]), {}
-            for k in self.plan(*key):
-                last.update(dict.fromkeys(self.nodes[k][1], k))
-                for o in self.nodes[k][2]:
-                    last.setdefault(o, k)
-            for v, k in last.items():
-                if v and v not in want:
-                    d.setdefault(k, []).append(v)
-            self._drops[key] = d
-        return self._drops[key]
+    def _constant(self, name):
+        key = _key(name)
+        return self.params[key] if key in self.params else getattr(self, "c_" + key)
 
-    def _w(self, name):
-        return self.params[_key(name)] if name in self.fnames else self._c(name)
+    def run(self, feeds: dict, want: list) -> dict:
+        """One sample: {value name: tensor} -> {name: tensor} for the wanted values."""
+        values = dict(feeds)
+        for k in self.plan(tuple(sorted(feeds)), tuple(want)):
+            op, inputs, outputs, attrs = self.nodes[k]
+            args = [values[i] if i in values else self._constant(i) if i else None for i in inputs]
+            result = getattr(self, "op_" + op)(args, attrs, inputs)
+            values.update(zip(outputs, result if isinstance(result, (list, tuple)) else [result]))
+        return {name: values[name] for name in want}
 
-    def _c(self, name):
-        return getattr(self, "c_" + _key(name))
+    def run_batched(self, feeds: dict, want: list) -> dict:
+        """vmap of `run` over dim 0 of every fed tensor."""
+        return torch.func.vmap(lambda f: self.run(f, want))(feeds)
 
-    def run(self, feeds: dict, want: list[str]) -> dict:
-        """One sample: feeds {value name: tensor} -> {name: tensor} for the wanted values."""
-        env, key = dict(feeds), (tuple(sorted(feeds)), tuple(want))
-        drop = self._drop(key)
-        for k in self.plan(*key):
-            op, ins, outs, at = self.nodes[k]
-            x = [env[i] if i in env else (self._w(i) if i else None) for i in ins]
-            y = getattr(self, "op_" + op)(x, at, ins)
-            if not isinstance(y, (list, tuple)):
-                y = [y]
-            env.update(zip(outs, y))
-            del x, y
-            for v in drop.get(k, ()):
-                env.pop(v, None)
-        return {w: env[w] for w in want}
-
-    def run_batched(self, feeds: dict, want: list[str]) -> dict:
-        """vmap of run over dim 0 of every fed tensor."""
-        names = sorted(feeds)
-        f = lambda *xs: self.run(dict(zip(names, xs)), want)  # noqa: E731
-        return torch.func.vmap(f, in_dims=(0,) * len(names))(*[feeds[n] for n in names])
-
-    # ---- ops (one sample, ONNX semantics) ----
+    # ops, one sample, ONNX semantics
     def _ints(self, name, x):
         return self.ints[name] if name in self.ints else x.reshape(-1).tolist()
 
+    def _bin(self, x):
+        a, b = x
+        return (a, b) if a.dtype == b.dtype else (a.to(DTYPE), b.to(DTYPE))   # a trainable master or a float constant meets the compute path
+
     def op_Cast(self, x, at, ins):
-        dt = ONNX_TO_TORCH[at["to"]]
-        return x[0].to(self.dtype if dt == torch.float16 else dt)
+        return x[0].to(torch.from_numpy(np.empty(0, onnx.helper.tensor_dtype_to_np_dtype(at["to"]))).dtype)
 
     def op_Unsqueeze(self, x, at, ins):
-        y = x[0]
-        axes = sorted(a % (y.dim() + len(self._ints(ins[1], x[1]))) for a in self._ints(ins[1], x[1]))
-        for a in axes:
+        y, axes = x[0], self._ints(ins[1], x[1])
+        for a in sorted(a % (y.dim() + len(axes)) for a in axes):
             y = y.unsqueeze(a)
         return y
 
@@ -134,42 +96,29 @@ class OnnxGraph(torch.nn.Module):
         return y
 
     def op_Concat(self, x, at, ins):
-        dt = x[0].dtype
-        return torch.cat([t.to(dt) for t in x], at["axis"])
+        return torch.cat([t.to(x[0].dtype) for t in x], at["axis"])
 
     def op_Reshape(self, x, at, ins):
-        sh = self._ints(ins[1], x[1])
+        shape = self._ints(ins[1], x[1])
         if not at.get("allowzero", 0):
-            sh = [x[0].shape[i] if s == 0 else s for i, s in enumerate(sh)]
-        return x[0].reshape(sh)
+            shape = [x[0].shape[i] if s == 0 else s for i, s in enumerate(shape)]
+        return x[0].reshape(shape)
 
     def op_Gather(self, x, at, ins):
-        d, ax = x[0], at.get("axis", 0)
-        i = x[1]
-        if i.dim() == 0:
-            v = self.ints[ins[1]][0] if ins[1] in self.ints else int(i)
-            return d.select(ax, v % d.shape[ax])
-        i = torch.where(i < 0, i + d.shape[ax], i).to(d.device)
-        return torch.index_select(d, ax, i.reshape(-1)).reshape(*d.shape[:ax], *i.shape, *d.shape[ax + 1:])
+        data, axis, index = x[0], at.get("axis", 0), x[1]
+        if index.dim() == 0:
+            return data.select(axis, self._ints(ins[1], index)[0] % data.shape[axis])
+        index = torch.where(index < 0, index + data.shape[axis], index).to(data.device)
+        return torch.index_select(data, axis, index.reshape(-1)).reshape(*data.shape[:axis], *index.shape, *data.shape[axis + 1:])
 
     def op_GatherND(self, x, at, ins):
-        assert at.get("batch_dims", 0) == 0
-        i = x[1]
-        assert i.shape[-1] == 1
-        return x[0][i[..., 0].to(x[0].device)]
+        return x[0][x[1][..., 0].to(x[0].device)]
 
     def op_ReduceMean(self, x, at, ins):
-        axes = self._ints(ins[1], x[1])
-        return torch.mean(x[0], dim=axes, keepdim=bool(at.get("keepdims", 1)))
+        return torch.mean(x[0], dim=self._ints(ins[1], x[1]), keepdim=bool(at.get("keepdims", 1)))
 
     def op_Transpose(self, x, at, ins):
         return x[0].permute(*at["perm"])
-
-    def _bin(self, x):
-        a, b = x
-        if a.dtype != b.dtype:                                               # a trainable fp32 master or a float constant meets the compute path
-            a, b = a.to(self.dtype), b.to(self.dtype)
-        return a, b
 
     def op_Add(self, x, at, ins):
         a, b = self._bin(x)
@@ -180,15 +129,12 @@ class OnnxGraph(torch.nn.Module):
         return a * b
 
     def op_LayerNormalization(self, x, at, ins):
-        assert at.get("axis", -1) == -1
         y = x[0]
-        n = y.shape[-1]
-        out = F.layer_norm(y.float(), (n,), x[1].float(), x[2].float() if len(x) > 2 else None, at["epsilon"])
-        return out.to(y.dtype)
+        bias = x[2].float() if len(x) > 2 else None
+        return F.layer_norm(y.float(), (y.shape[-1],), x[1].float(), bias, at["epsilon"]).to(y.dtype)
 
     def op_MatMul(self, x, at, ins):
-        a, b = x
-        return torch.matmul(a, b.to(a.dtype))
+        return torch.matmul(x[0], x[1].to(x[0].dtype))
 
     def op_Gemm(self, x, at, ins):
         a, b = x[0], x[1]
@@ -202,8 +148,8 @@ class OnnxGraph(torch.nn.Module):
         return y
 
     def op_Gelu(self, x, at, ins):
-        ap = at.get("approximate", b"none")
-        return F.gelu(x[0], approximate=ap.decode() if isinstance(ap, bytes) else ap)
+        approximate = at.get("approximate", b"none")
+        return F.gelu(x[0], approximate=approximate.decode())
 
     def op_Sigmoid(self, x, at, ins):
         return torch.sigmoid(x[0])
@@ -216,15 +162,13 @@ class OnnxGraph(torch.nn.Module):
 
     def op_Where(self, x, at, ins):
         c, a, b = x
-        a = a.to(b.dtype) if torch.is_tensor(a) else a
-        return torch.where(c.to(b.device), a.to(b.device), b)
+        return torch.where(c.to(b.device), a.to(b), b)
 
     def op_Expand(self, x, at, ins):
-        sh = self._ints(ins[1], x[1])
-        return x[0].expand(torch.broadcast_shapes(tuple(x[0].shape), tuple(sh)))
+        return x[0].expand(torch.broadcast_shapes(tuple(x[0].shape), tuple(self._ints(ins[1], x[1]))))
 
     def op_Split(self, x, at, ins):
-        ax = at.get("axis", 0)
+        axis = at.get("axis", 0)
         if len(x) > 1 and x[1] is not None:
-            return list(torch.split(x[0], self._ints(ins[1], x[1]), ax))
-        return list(torch.chunk(x[0], at["num_outputs"], ax))
+            return list(torch.split(x[0], self._ints(ins[1], x[1]), axis))
+        return list(torch.chunk(x[0], at["num_outputs"], axis))

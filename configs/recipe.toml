@@ -1,0 +1,39 @@
+# The training recipe, one for every stage: a stage is its pool list (docs/layout.md, Recipe).
+
+# schedule
+steps_offline = 10000          # a training without pools
+steps_with_pools = 19500
+hinge_from = 10000             # hinge rows enter and the second cosine starts
+lr_net = 3e-5
+lr_adapter = 3e-4
+lr_route = 3e-4
+warmup = 300                   # network and adapter
+warmup_route = 100
+second_scale = 0.1             # network and adapter from `hinge_from`; the route branch keeps its lr and warm-up
+second_warmup = 500
+second_floor = 0.1             # the second cosine ends at this share of its lr
+weight_decay = 0.01
+grad_clip = 1.0
+
+# batch
+batch = 128
+yaw_rate_rows = 13
+hinge_rows = 32                # split evenly over the hinge parts
+relabeled_rows_min = 8         # max(min, per_part x parts), split evenly over the relabeled parts
+relabeled_rows_per_part = 4
+anchor_share = 0.25            # of the normal rows
+route_drop = 0.25              # of all rows but the hinge rows
+
+# loss
+consistency = 3.0
+distillation = 30.0
+drivable = 10.0
+margin = 0.3                   # m, road and drivable hinges
+hinge = 10.0                   # agent, road and lateral terms of a pool row
+pool_weight = 3.0
+road_weight_relabeled = 3.0
+agent_margin = 0.3             # m, ahead in the corridor; beside it only contact counts
+side_buffer = 0.4              # m
+oncoming = 0.5
+soft = 0.1
+side = 0.5
