@@ -1,0 +1,11 @@
+# The repository context holds the driver's code and the lock only. Weights and stubs come through their named contexts.
+*
+!laosiji/__init__.py
+!laosiji/common.py
+!laosiji/paths.py
+!laosiji/model/
+!laosiji/serve/
+!requirements/train.lock
+!docker/entry.py
+!docker/probe.py
+**/__pycache__
