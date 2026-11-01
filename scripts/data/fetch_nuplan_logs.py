@@ -26,7 +26,7 @@ class HttpFile(io.RawIOBase):
 
     def __init__(self, block):
         self.pos, self.block, self.buf, self.at = 0, block, b"", -1
-        self.size = int(urllib.request.urlopen(urllib.request.Request(URL, method="HEAD"), timeout=60).headers["Content-Length"])
+        self.size = self._retry(lambda: int(urllib.request.urlopen(urllib.request.Request(URL, method="HEAD"), timeout=60).headers["Content-Length"]))
 
     def seekable(self):
         return True
@@ -41,16 +41,20 @@ class HttpFile(io.RawIOBase):
         self.pos = {0: off, 1: self.pos + off, 2: self.size + off}[whence]
         return self.pos
 
-    def _get(self, a, b):
+    @staticmethod
+    def _retry(get):
         for attempt in range(40):
             try:
-                d = urllib.request.urlopen(urllib.request.Request(URL, headers={"Range": f"bytes={a}-{b - 1}"}), timeout=120).read()
-                if len(d) == b - a:
-                    return d
+                return get()
             except OSError as e:
                 print(f"retry {attempt + 1}: {e}", flush=True)
-            time.sleep(min(60, 2 ** min(attempt, 6)))
-        raise OSError(f"bytes {a}-{b} never arrived")
+                time.sleep(min(60, 2 ** min(attempt, 6)))
+        raise OSError("the archive did not answer")
+
+    def _get(self, a, b):
+        d = self._retry(lambda: urllib.request.urlopen(urllib.request.Request(URL, headers={"Range": f"bytes={a}-{b - 1}"}), timeout=120).read())
+        assert len(d) == b - a, f"short read at {a}"
+        return d
 
     def read(self, n=-1):
         n = min(self.size - self.pos if n < 0 else n, self.size - self.pos)

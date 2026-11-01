@@ -60,6 +60,16 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def content_length(url: str) -> int:
+    for attempt in range(20):
+        try:
+            return int(urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=60).headers["Content-Length"])
+        except OSError as e:
+            print(f"{url}: {e}, retry {attempt + 1}", flush=True)
+            time.sleep(5 * (attempt + 1))
+    raise SystemExit(f"{url}: no answer")
+
+
 def download(url: str, dest: Path, size: int, sha: str | None = None, **head) -> Path:
     """dest, through dest.part (a rerun resumes), renamed once size and sha256 match. A finished dest is skipped."""
     dest = Path(dest)

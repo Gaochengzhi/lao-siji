@@ -45,11 +45,11 @@ def archive(e: dict, dest: Path, strip: int, cams: list[str]):
 def maps():
     if (ROOT / "maps").exists():
         return
-    size = int(urllib.request.urlopen(urllib.request.Request(MAPS, method="HEAD"), timeout=120).headers["Content-Length"])
-    z = hf.download(MAPS, ROOT / ".archives/nuplan-maps-v1.1.zip", size)
+    z = hf.download(MAPS, ROOT / ".archives/nuplan-maps-v1.1.zip", hf.content_length(MAPS))
     with zipfile.ZipFile(z) as a:
         a.extractall(ROOT / ".maps")
     (ROOT / ".maps/nuplan-maps-v1.0").rename(ROOT / "maps")
+    (ROOT / ".maps/LICENSE").rename(ROOT / "maps/LICENSE")
     (ROOT / ".maps").rmdir()
     z.unlink()
 
