@@ -41,7 +41,7 @@ Parts: `navtrain.00` .. `navtrain.11`, `yawrate.00` .. `yawrate.11`, `nuplan`, `
 
 ## Simulation run
 
-`python -m laosiji.serve.sim --out DIR --scenes FILE --ckpt PT --track pai|nuplan [--dump]` is one AlpaSim run of one scene list: every service as a host process on the one card in `CUDA_VISIBLE_DEVICES`, free ports chosen by the process. It exits non-zero unless every listed scene has a scored rollout. It writes `DIR/aggregate/results-summary.json`, the rollout logs and `DIR/sessions/`. Video is removed. `rollout.asl` stays for zero-score rollouts, and for all rollouts under `--dump`.
+`python -m laosiji.serve.sim --out DIR --scenes FILE --ckpt PT --track pai|nuplan [--dump]` is one AlpaSim run of one scene list: every service as a host process on the one card in `CUDA_VISIBLE_DEVICES`, free ports chosen by the process. It exits non-zero unless every listed scene has a scored rollout; under `--dump` 10 % of a list may be missing. A rerun restarts the whole list. It writes `DIR/aggregate/results-summary.json`, the rollout logs and `DIR/sessions/`. Video is removed. `rollout.asl` stays for zero-score rollouts, and for all rollouts under `--dump`.
 
 ## Driver dump: `DIR/sessions/<scene>.npz` (under `--dump`)
 

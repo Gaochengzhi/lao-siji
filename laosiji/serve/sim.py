@@ -5,7 +5,7 @@
 The wizard runs as shipped with `wizard.run_method=NONE`, which writes the compose file and every service config into DIR; each compose service is then started
 as a plain process with its container mount points rewritten to host paths. The driver starts first and warms up meanwhile, the runtime starts last, and its exit
 ends the run. Only the driver's camera is rendered at full size, so the eval video is off and the other cameras are tiny or absent. Exit 0 needs a scored rollout
-for every listed scene (the runtime itself exits 0 with failed rollouts).
+for every listed scene (the runtime itself exits 0 with failed rollouts); under --dump 10 % may be missing.
 """
 from __future__ import annotations
 
@@ -210,12 +210,13 @@ def main() -> int:
     ap.add_argument("--dump", action="store_true")
     a = ap.parse_args()
     a.out, a.ckpt = a.out.resolve(), a.ckpt.resolve()
-    a.out.mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(a.out, ignore_errors=True)                 # a run restarts its whole list
+    a.out.mkdir(parents=True)
     scenes, src = a.scenes.read_text().split(), paths.data("third_party", "alpasim")
     code = run(a, src, scenes)
     missing = finish(a, scenes)
     print(f"runtime exit {code}, {len(scenes) - len(missing)} of {len(scenes)} scenes scored, missing: {missing}", flush=True)
-    return 0 if code == 0 and not missing else 1
+    return 0 if code == 0 and len(missing) <= (len(scenes) // 10 if a.dump else 0) else 1   # a sweep tolerates a few lost rollouts, an exam none
 
 
 if __name__ == "__main__":
