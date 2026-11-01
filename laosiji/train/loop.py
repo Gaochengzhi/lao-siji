@@ -148,7 +148,7 @@ def train(cfg, name: str, stop_after: int = 0):
                 Ls |= {ACTIVE[q]: Ls[q] for q in ACTIVE if q in Ls}
             if cfg.pool:
                 Ls["on/batch_pool_rows"] = float((r >= d.on0).sum())
-            hist.append({q: float(v) for q, v in Ls.items()})
+            hist.append({q: float(v.detach()) if torch.is_tensor(v) else v for q, v in Ls.items()})
             done = step + 1
             if done % 25 == 0 or done == cfg.steps:
                 keys = sorted({q for h in hist for q in h})

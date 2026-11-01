@@ -15,6 +15,27 @@ Status: skeleton. The stages below are the intended chain; commands are added as
 | 6 | read the exam and rebuild the score tables | `scripts/eval/` |
 | 7 | build and check the driver image | `docker/`, `tests/` |
 
+## Training (stages 3 and 5)
+
+All data lives under one root, the environment variable `LAOSIJI_DATA`; `laosiji/paths.py` lists the layout. Each training is one file in `configs/`, in chain order:
+
+| config | rows | then |
+|:--|:--|:--|
+| `t0_offline` | navtrain, yaw-rate | roll out in the nuPlan scenes |
+| `t1_nuplan` | + hinge-only rows of those rollouts from step 10000 | PAI sweep 1 |
+| `t2_sweep1` | + sweep 1 | PAI sweep 2 |
+| `t3_sweep2` | + sweep 2 | PAI sweep 3 |
+| `t4_relabeled` | sweeps 1, 2 relabeled, + sweep 3, pool rows before step 10000 too | PAI sweep 4 |
+| `t5_final` | + sweep 4, seed 1 | the final policy |
+
+```
+python -m laosiji.train configs/t5_final.toml --name final
+```
+
+A run writes `runs/<name>/` under the root and never overwrites a finished run. Each training starts from the shipped weights: earlier policies are data sources only. One training needs more than 24 GB of card memory and about one card-hour.
+
+`tests/scalar_identity.py REF/events.jsonl NEW/events.jsonl --upto 100` compares two runs bit for bit. Eager runs repeat each other, compiled runs repeat each other, and an eager run does not repeat a compiled one, so `compile` is part of a config.
+
 ## Rules for long runs
 
 - Every GPU job goes through the pool in `laosiji/cluster/`; it allocates cards, cores and ports.
