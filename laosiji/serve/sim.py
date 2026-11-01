@@ -26,7 +26,7 @@ from pathlib import Path
 import yaml
 
 from .. import paths
-from .driver import CAMERA
+from . import CAMERA
 
 ROLLOUTS = 4                                    # concurrent rollouts of one stack
 TINY, ONCE_US = 64, 100_000_000                 # the cameras nobody reads: px height, frame interval longer than a rollout

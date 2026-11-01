@@ -23,12 +23,12 @@ import torch
 from .. import paths
 from ..model.graph import OnnxGraph
 from ..model.policy import Policy
+from . import CAMERA
 from . import frames as F
 from .reference import anchor, eight, reference
 from .route import RouteHold, RouteMemory, RouteTakeover, command, window
 from .speed import Serve
 
-CAMERA = {"pai": "camera_front_wide_120fov", "nuplan": "CAM_F0"}
 PLAN, LEAD, LEAD_PROB = slice(917, 917 + 495), slice(1907, 2051), slice(2051, 2054)   # means of the plan, lead outputs in the output vector
 WORKERS = 8
 KEEP_US = 1_650_000                             # frames kept on the 10 Hz track
@@ -292,7 +292,7 @@ class PaiSession(Session):
         ref, ax = reference(poses, v, wz, float(acc[0])), anchor(p0, near.pose.quat)
         if self.dump is not None:
             served = eight(ref)                                  # in the frame of p0, not of the tilted anchor
-            d = ax[2] - p0[2]
+            d = (ax[2] - p0[2] + np.pi) % (2 * np.pi) - np.pi
             self.dump.add(tokens, t_us=t0, ego=ego, route=rf, anchor=p0, model=model, speed=v,
                           served=np.c_[served[:, :2] @ F.rot(d).T, served[:, 2] + d] if d else served)
         return trajectory(t0, ref, ax, near.pose.vec.z, now)
