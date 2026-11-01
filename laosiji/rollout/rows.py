@@ -79,7 +79,7 @@ def hinge_nuplan(Z, ds, track, scene):
     ok = [footprint_margins(s, PLAIN, np.zeros((9, 3)), CORNERS)[0].min() >= 0 for s in sdf]
     regions = LateralRegions(ds.map)
     rig = ds.rig.trajectory
-    z = np.interp(t0[rows], np.asarray(rig.timestamps_us, np.float64), np.asarray(rig.positions, np.float64)[:, 2])
+    z = np.interp(Z["t0_us"][rows], np.asarray(rig.timestamps_us, np.float64), np.asarray(rig.positions, np.float64)[:, 2])
     lateral = [regions.raster(Z["anchor"][i], float(h)) for i, h in zip(rows, z)]
     return rows, None, sdf, ok, np.ones(len(rows), np.float32), PLAIN, lateral
 
