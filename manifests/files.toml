@@ -1,0 +1,22 @@
+# Expected size in bytes and sha256 of deterministic files; size only (measured with du --apparent-size) for collections.
+
+[model.cinque_onnx]
+# Source model as published; its sha256 equals the LFS oid in pins.toml.
+size = 766354845
+sha256 = "404a18cfd86d29637d20c697dfde245bb47c666ae016730ab674c65f4d1e1aa4"
+
+[model.cinque_ort_onnx]
+# Shipped model file: the source model with one custom no-op node replaced by Identity.
+size = 766354813
+sha256 = "3f12a0cd266cb827d0a3edd81cf86ed70ddbeea29a99c868026a1ba56b7a4673"
+
+[collections]
+# Sizes in bytes (du --apparent-size, KiB x 1024), measured 2026-11-01. Size only, no hashes.
+nuplan_alpasim_scenes = 599094294528
+nuplan_alpasim_scenes_arena = 2912216064
+nuplan_alpasim_scenes_long = 2170007552
+nuplan_alpasim_scenes_wait = 197446656
+nuplan_raw_logs = 13156135936
+nurec_scene_reconstructions = 2094355931136
+physical_ai_av_labels_and_metadata = 37489337344
+navsim_openscene_logs_and_sensors = 180546932736

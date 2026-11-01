@@ -1,0 +1,43 @@
+# Pinned upstream revisions and digests. Anything not recorded in full is marked as such.
+
+[alpasim]
+repo_commit = "0bb4c4bfe10951ea5589aa8ea514e422cf3c3506"
+
+[scorer]
+# Public scorer checkout used for every score in the report (PR #215).
+repo_commit = "1b024f0f065cf96816532a50e71e287bfc27f1f7"
+
+[renderer_image]
+# Registry image unpacked into a plain directory (anonymous pull).
+name = "nvcr.io/nvidia/nre/nre-ga"
+tag = "26.04"
+manifest_digest = "sha256:97f43e7130c5636ce3e80ea3184d97f56a87fdd989b05cce42230881dbdea284"
+config_digest = "sha256:a6837f3877126947ff281ce9a6506261b65a2cb53d17f271da7852a9058c2289"
+
+[hf.cinque]
+repo = "commaai/openpilot_driving_models"
+path = "f78ed37d-afad-4dbc-8050-40ea885eedde/12864/big_driving_supercombo.onnx"
+lfs_oid_sha256 = "404a18cfd86d29637d20c697dfde245bb47c666ae016730ab674c65f4d1e1aa4"
+size = 766354845
+# Fetched from the default branch; the checkpoint directory above is the pin.
+
+[hf.physical_ai_av]
+repo = "nvidia/PhysicalAI-Autonomous-Vehicles"
+revision = "33f9bf447ed3bcb7d545ce13f4226f824214fafb"
+
+[hf.nurec]
+repo = "nvidia/PhysicalAI-Autonomous-Vehicles-NuRec"
+branch = "26.04"   # also 26.01; the default branch has moved on and must not be used
+
+[hf.harmonizer]
+repo = "nvidia/DiffusionHarmonizer"
+revision_prefix = "20ca33d4"   # full hash not recorded locally
+file = "harmonizer_nontemporal.pt"
+
+[hf.nuplan_track]
+repo = "OpenDriveLab/AlpasimChallenge2026_nuplan_track"
+# no revision recorded
+
+[hf.openscene]
+repo = "OpenDriveLab/OpenScene"
+# no revision recorded
