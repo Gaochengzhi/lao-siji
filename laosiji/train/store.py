@@ -25,7 +25,7 @@ TOKEN_SHAPE = (32, 512)
 LATERAL_SHAPE = (2, 7, 128, 96)
 NOT_INSIDE = 20.0                                            # lateral raster of a row without one: far outside every region
 
-PoolPart = namedtuple("PoolPart", "kind start p")
+PoolPart = namedtuple("PoolPart", "name kind start p")
 Batch = namedtuple("Batch", "rows anchor keep_route front lateral")
 
 
@@ -100,7 +100,7 @@ class Store:
                 first_lateral = self.lateral.add(np.load(folder / "lateral.npy", mmap_mode="r")) if has_lateral else 0
                 pool_columns["lateral_ix"].append(first_lateral + np.arange(n) if has_lateral else np.full(n, -1))
                 weight = rows["weight"].astype(np.float64)
-                self.pool_parts.append(PoolPart(kind, n_rows, weight / weight.sum()))
+                self.pool_parts.append(PoolPart(name, kind, n_rows, weight / weight.sum()))
             n_rows += n
 
         table = {key: np.concatenate(v) for key, v in columns.items()}

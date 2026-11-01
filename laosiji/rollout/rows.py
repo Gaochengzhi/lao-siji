@@ -72,8 +72,7 @@ def hinge_pai(Z, ds, track, scene):
 
 
 def hinge_nuplan(Z, ds, track, scene):
-    t0, e0 = Z["t0_us"], Z["e0"]
-    keep = (np.abs(e0) <= CORRIDOR_M) & (t0 + 4_000_000 <= track.t[-1]) & ~np.array([overlaps_at_t0(b, k, Z["veh"]) for b, k in zip(Z["box"], Z["box_ok"])], bool)
+    keep = (np.abs(Z["e0"]) <= CORRIDOR_M) & ~np.array([overlaps_at_t0(b, k, Z["veh"]) for b, k in zip(Z["box"], Z["box_ok"])], bool)   # hinge rows need no logged future
     rows = np.flatnonzero(keep)
     m = road_map(ds, Z["anchor"][rows, :2]) if len(rows) else None
     sdf = [union_raster(m, Z["anchor"][i]) for i in rows]

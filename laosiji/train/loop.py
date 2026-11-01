@@ -1,10 +1,12 @@
 """One training: shipped weights, a fresh adapter, the rows of the pools so far (docs/layout.md, Recipe).
 
 One optimizer with three parameter groups (network, ego adapter, route branch), a gradient scaler, gradient clip 1.0, a
-compiled forward. A run directory holds log.txt, DONE or ERROR, and ckpt-final.pt; a finished run is never overwritten.
+compiled forward. A run directory holds log.txt, tb/ and events.jsonl (curves), DONE or ERROR, and ckpt-final.pt; a finished
+run is never overwritten.
 """
 from __future__ import annotations
 
+import json
 import logging
 import math
 import time
@@ -42,6 +44,24 @@ def learning_rate(group, step, total, second_from, floor) -> float:
     return group["second"] * min(1.0, (k + 1) / group["second_warmup"]) * cosine
 
 
+class Curves:
+    """Mean loss terms, learning rates and pool rows per batch every `EVERY` steps: TensorBoard under tb/, one JSON line in events.jsonl."""
+    EVERY = 25
+
+    def __init__(self, out):
+        from torch.utils.tensorboard import SummaryWriter
+        self.tb, self.events = SummaryWriter(str(out / "tb")), open(out / "events.jsonl", "a", buffering=1)
+
+    def add(self, step, scalars):
+        for k, v in scalars.items():
+            self.tb.add_scalar(k, v, step)
+        self.events.write(json.dumps(dict(step=step, **scalars)) + "\n")
+
+    def close(self):
+        self.tb.close()
+        self.events.close()
+
+
 def fit(out, pools, seed, steps, start, r):
     dev = torch.device("cuda")
     torch.manual_seed(seed)
@@ -56,9 +76,9 @@ def fit(out, pools, seed, steps, start, r):
     forward = torch.compile(model, dynamic=False)
     log.info(f"{store.n} rows, {pools or 'no pools'}, seed {seed}, {total} steps")
 
-    t0, running = time.time(), []
+    t0, running, curves, draws = time.time(), [], Curves(out), Draws(store, r, seed)
     last = min(total, start + steps) if steps else total
-    for step, batch in prefetched(Draws(store, r, seed), store.fetch, range(start, last)):
+    for step, batch in prefetched(draws, store.fetch, range(start, last)):
         for g in opt.param_groups:
             g["lr"] = learning_rate(g, step, total, second_from, r.second_floor)
         ego = store.ego[batch.rows] * (~batch.anchor)[:, None].float()
@@ -74,12 +94,16 @@ def fit(out, pools, seed, steps, start, r):
         scaler.update()
 
         running.append({k: v.detach() for k, v in terms.items()})
-        if (step + 1) % 100 == 0 or step + 1 == last:
+        if (step + 1) % Curves.EVERY == 0 or step + 1 == last:
             keys = sorted({k for row in running for k in row})
             means = {k: float(np.mean([float(row[k]) for row in running if k in row])) for k in keys}
-            speed = (step + 1 - start) / (time.time() - t0)
-            log.info(f"step {step + 1}: " + ", ".join(f"{k} {v:.4f}" for k, v in means.items()) + f"; {speed:.2f} it/s")
+            curves.add(step + 1, {f"loss/{k}": v for k, v in means.items()} | {f"lr/{n}": g["lr"] for n, g in zip(("net", "adapter", "route"), opt.param_groups)}
+                       | {f"rows/{p.name}": k for p, k, first in draws.quotas if step >= first})
+            if (step + 1) % 100 == 0 or step + 1 == last:
+                speed = (step + 1 - start) / (time.time() - t0)
+                log.info(f"step {step + 1}: " + ", ".join(f"{k} {v:.4f}" for k, v in means.items()) + f"; {speed:.2f} it/s")
             running = []
+    curves.close()
     torch.save({**model.state(), "step": last}, out / "ckpt-final.pt")
 
 

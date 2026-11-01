@@ -80,7 +80,7 @@ class Loss:
         drivable = torch.relu(r.margin - s.road_sdf(x[on_raster], y[on_raster], yaw[on_raster], rows[on_raster])).mean()
 
         total = imitate + r.consistency * consistency + r.distillation * distill + r.drivable * drivable
-        terms = dict(imitate=imitate, consistency=consistency, distill=distill, drivable=drivable, ade=ade)
+        terms = dict(imitation=imitate, anchor=consistency, distillation=distill, drivable=drivable, ade=ade)
         pool = rows >= s.pool_start
         if pool.any():
             agent, road, lateral = (v.sum() / n_imitation for v in self.pool_penalty(x[pool], y[pool], yaw[pool], rows[pool], batch.lateral))
