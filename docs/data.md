@@ -115,9 +115,7 @@ Run on the smallest real item only, or not at all:
 - `fetch_scenes.py nuplan` asset shards: none of the 15 was fetched, each is over 28 GB. The map cache and the configs were.
 - `fetch_scenes.py nurec`: 1 of 1152 scenes. A refused request was not tried: the token used has access.
 - `fetch_nuplan_logs.py`: 1 of 136 logs.
-- `build_after160.py`: 9 of 1491 scenes, from an existing log file.
-- `tokens.py` on a whole part: never. It ran on rows gathered across parts. No complete `tokens.npy` of a part exists from this code.
-- The trainer on these stores: not run here. Field names and shapes were read from `laosiji/train/store.py`.
-- `laosiji.rollout.shipped` on these parts: not run here.
+- `build_after160.py`: all 1491 scenes were built from the logs on disk. Its agent files equal the earlier cache's on all 1491; the fetch of those logs is the gap above.
+- `tokens.py` on a whole part: never. It ran on the 3 133 rows with images on disk, gathered across parts; AGENTS.md, What was run, gives the counts.
 - A clean environment: the scripts ran in environments already on the server.
 - `HF_ENDPOINT`: only the start of the model download passed through an override. Everything else came from the default endpoint through a proxy of the server's.
