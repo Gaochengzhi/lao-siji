@@ -23,7 +23,7 @@ A row's target answers one question: from where the policy actually was, where s
 - `LEAD`: an in-path lead within reach.
 - `FREE`: everything else.
 
-Off `YIELD`, a 0.1 s IDM+ rollout toward a target speed gives a profile. The target is the human's speed ahead, the fastest visible same-direction vehicle, and the curvature limit. The label takes the profile only where it runs ahead of the served plan, so it is never slower than served. It stays under the curvature cap, under the safe gap to in-path leads and, except on `LAUNCH`, under the human's position on the same clock + 8 m. Past the log's end that clock runs on at the human's last speed. A change is reverted where it would break the lateral line, overlap an object the unchanged label does not, or close below the hard gap (1 m + 0.84 s x lead speed).
+Off `YIELD`, a 0.1 s IDM+ rollout toward a target speed gives a profile. The target is the human's speed ahead, the fastest visible same-direction vehicle, and the curvature limit. The label takes the profile only where it runs ahead of the served plan, so it is never slower than served. It stays under the curvature cap, under the safe gap to in-path leads and, except on `LAUNCH`, under the human's position on the same clock + 8 m. Past the log's end that clock runs on at the human's last speed. A change is reverted where it would break the lateral line, overlap an object the unchanged label does not, or close below the hard gap (1 m + 0.84 s x speed).
 
 **Filters.** The composed label drops the row when it overlaps an object the human line at the same stations clears, when it passes an object outside the human's corridor closer than min(the human's clearance, 0.5 m), or when it closes below the hard gap where the served plan does not.
 
@@ -33,10 +33,23 @@ The human parameters in `pace.FOLLOW` are fixed numbers, fitted once on logged h
 
 **Road.** On PAI scenes the surface is the evaluator's: the ego's component among the cells no same-level road edge crosses, plus lanes and road areas, on the canvas x -8 .. 152 m. A relabeled row gets a raster when its box is on the surface at t0 and its own label stays on it, so a label that leaves the road is never pushed against. A PAI hinge row gets one when the box is on the surface at t0 and at least 1 s of the human's own path keeps 0.3 m from the edge. On nuPlan scenes the surface is lanes and road areas from the same scene loader, on x -8 .. 56 m, for rows on it at t0.
 
-**Oncoming and soft.** Per row and per heading bin, the cells whose containing lane runs against that heading, and the same-direction cells outside the ego's own lane chain. Junction cells, where two containing lanes disagree by more than 30 deg, are left out.
+Both tracks read their map through AlpaSim's scene loader, so no nuPlan devkit environment is needed.
 
-**Agents.** The 32 actors nearest the rear axle over the 9 box times, from the simulator's actors. On nuPlan scenes actors that outlast the rollout continue on the scene's logged trajectories.
+**Oncoming and soft.** Per row and per heading bin, the cells whose containing lane runs against that heading, and the same-direction cells outside the ego's own lane chain. Junctions, cells where two containing lanes disagree by more than 30 deg grown by 6 m, are left out.
+
+**Agents.** The 32 actors nearest the rear axle over the 9 box times, from the simulator's actors. On nuPlan scenes actors that outlast the rollout continue on the scene's logged trajectories. A nuPlan row needs 4 s of log after its decision, so a scene set that ends soon after the rollout loses its late decisions.
 
 **Draw weights of `sweep3`.** A road class comes from the human's speed there (median over 51 m): 1.42 at 22 m/s and above, 1.13 at 14 m/s and above, 0.80 below. Rows under 0.5 m/s are held to 5 % of the part's weight.
 
 ## Commands
+
+Run from the repository root with `LAOSIJI_DATA` set. The first three take the AlpaSim environment, the last the training environment.
+
+```
+$LAOSIJI_DATA/third_party/alpasim/.venv/bin/python -m laosiji.rollout.rows sweep1 --workers 6 --keep-parts
+$LAOSIJI_DATA/third_party/alpasim/.venv/bin/python -m laosiji.rollout.rows nuplan --workers 6 --keep-parts
+$LAOSIJI_DATA/third_party/alpasim/.venv/bin/python -m laosiji.rollout.rows sweep3
+$LAOSIJI_DATA/envs/train/bin/python -m laosiji.rollout.shipped sweep1
+```
+
+`--workers` defaults to every core the job holds. `--keep-parts` keeps the per-scene files under `sweeps/<sweep>/parts/`. Without it they are removed after the merge. The job fails when more than 1 % of the scenes fail; the rest of the failures are printed and left out.

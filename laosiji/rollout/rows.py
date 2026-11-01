@@ -95,9 +95,9 @@ def scene_part(job):
     d = np.load(session_file)
     scene, session = str(d["scene"]), str(d["session"])
     run = Path(session_file).parent.parent
-    folder = next(run.glob(f"**/{session}/rollout.asl")).parent
+    folder = run / "rollouts" / scene / session
     log = read_rollout(folder / "rollout.asl")
-    ds = open_scene(next(run.glob("**/generated-user-config-0.yaml")), scene)
+    ds = open_scene(run / "generated-user-config-0.yaml", scene)
     t0, anchor = d["t_us"].astype(np.int64), d["anchor"].astype(np.float64)
     track = Track(*log["ego"])
     box, ok, cls = actor_boxes(log["tracks"], log["sizes"], t0, anchor, ds.traffic_objects if sweep == "nuplan" else None)
@@ -137,7 +137,7 @@ def merge(sweep, parts):
                 lateral[r0:r0 + k] = z["lateral"]
             slots[r0:r0 + k], ix[r0:r0 + k] = z["slots"] + f0, np.where(z["ix"] >= 0, z["ix"] + m0, -1)
         f0, r0, m0 = f0 + len(frames), r0 + k, m0 + m
-    weight = capped_weights(rows["weight"], join("v0")) if rows["weight"].dtype.kind == "U" else rows["weight"]
+    weight = capped_weights(rows["weight"], join("v0")) if sweep == "sweep3" else rows["weight"]
     tokens.flush(), np.save(o / "slots.npy", slots)
     os.replace(o / "tokens.tmp.npy", o / "tokens.npy")
     if has_lateral:

@@ -3,11 +3,12 @@
 Road: the surface the evaluator calls on-road. On PAI scenes this is the component around the ego among the cells no same-level road edge crosses, plus the
 lane polygons and road areas; the component grows in 80 m bands because one long canvas escapes through any gap in the edges. On nuPlan scenes the map has
 no edges at this level and the surface is the lanes and road areas alone.
-Lateral: per heading bin, cells an evaluator would call oncoming, and same-direction cells outside the ego's own lane chain; junction cells left out.
+Lateral: per heading bin, cells an evaluator would call oncoming, and same-direction cells outside the ego's own lane chain; junctions, grown by 6 m, left out.
 """
 from __future__ import annotations
 
 import numpy as np
+from scipy.ndimage import binary_dilation
 from scipy.ndimage import distance_transform_edt as edt
 from scipy.ndimage import label as components
 
@@ -23,7 +24,7 @@ CORNERS = np.array([[FRONT, HALF_W], [FRONT, -HALF_W], [REAR, HALF_W], [REAR, -H
 CORNERS_AND_SIDES = np.r_[CORNERS, [[FRONT, 0.0], [REAR, 0.0], [MID, HALF_W], [MID, -HALF_W]]]
 BINS_DEG = np.arange(-90.0, 91.0, 30.0)
 SAME, ONCOMING, JUNCTION = np.radians(60.0), np.radians(120.0), np.radians(30.0)
-OWN_AHEAD_M, OWN_BEHIND_M = 100.0, 20.0
+OWN_AHEAD_M, OWN_BEHIND_M, JUNCTION_GROW_M = 100.0, 20.0, 6.0
 T_DENSE = np.arange(41) * 0.1
 
 
@@ -174,6 +175,8 @@ class LateralRegions:
         self.vm, self.sh, self.polygon, self.yaw, self.cache = vm, shapely, _get_lane_polygon, _get_center_line_yaw_at_projection, {}
         x0, y0, cx, cy = PLAIN
         self.xc, self.yc = np.meshgrid(x0 + cx * (np.arange(NH) + 0.5), y0 + cy * (np.arange(NW) + 0.5), indexing="ij")
+        r = int(JUNCTION_GROW_M / cx)
+        self.disk = np.hypot(*np.mgrid[-r:r + 1, -r:r + 1]) * cx <= JUNCTION_GROW_M
 
     def lane(self, ln):
         if ln.id not in self.cache:
@@ -238,6 +241,7 @@ class LateralRegions:
             first[ii[fresh]] = hd[fresh]
             if ln.id in own:
                 in_own[ii] = True
+        junction = binary_dilation(junction.reshape(NH, NW), structure=self.disk).ravel()   # the whole intersection
         out = np.zeros((2, len(bins), NH, NW), np.float16)
         for b in range(len(bins)):
             out[0, b] = self.distance((onc[b] & ~same[b] & ~junction).reshape(NH, NW))

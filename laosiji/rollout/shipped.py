@@ -21,8 +21,7 @@ def output_columns(model_path):
     """Positions of the kept outputs, and of the plan means inside the output vector."""
     meta = {p.key: p.value for p in onnx.load(str(model_path), load_external_data=False).metadata_props}
     slices = pickle.loads(base64.b64decode(meta["output_slices"]))
-    keep = [np.arange(s.start, s.start + (s.stop - s.start) // 2) for k, s in slices.items() if k in MEANS_ONLY]
-    keep += [np.arange(s.start, s.stop) for k, s in slices.items() if k in WHOLE]
+    keep = [np.arange(s.start, s.start + (s.stop - s.start) // 2 if k in MEANS_ONLY else s.stop) for k, s in slices.items() if k in MEANS_ONLY + WHOLE]
     return np.concatenate(keep), np.arange(slices["plan"].start, slices["plan"].start + 495)
 
 

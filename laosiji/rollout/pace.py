@@ -9,8 +9,8 @@ Each row falls into one situation, first match:
 Off YIELD, a 0.1 s IDM+ rollout toward the target speed (human speed ahead, fastest visible same-direction vehicle, curvature limit) gives a profile. The
 label takes it only where it runs ahead of the served plan, never above the curvature cap, the safe gap to in-path leads, or, except on LAUNCH, the human's
 position on the same clock + 8 m. Past the log's end that clock runs on at the human's last speed. A change is reverted where it would break the
-lateral-acceleration line, overlap an object the plan did not, or close below the hard gap. Human parameters (FOLLOW) are fitted on logged driving in the PAI
-training scenes: median headway, standstill gap and accelerations, p5 headway as the hard gap, p99 lateral acceleration in turns.
+lateral-acceleration line, overlap an object the plan did not, or close below the hard gap. FOLLOW holds fixed numbers fitted once on logged human driving in
+the PAI training scenes: median headway and standstill gap, p5 headway as the hard gap, accelerations, lateral acceleration in turns.
 """
 from __future__ import annotations
 
