@@ -76,7 +76,7 @@ One server, 48 cores for `rows.py`, 8 cores and one GPU for `tokens.py`. Each re
 
 | step | item | result |
 |:--|:--|:--|
-| model | 766 MB | sha256 matched; derived `cinque.ort.onnx` is byte-identical to the earlier copy, sha256 starts `3f12a0cd` |
+| model | 766 MB | sha256 matched; derived `driving_model.ort.onnx` is byte-identical to the earlier copy, sha256 starts `3f12a0cd` |
 | NAVSIM filter | 103 288 tokens, 1192 logs | byte-identical |
 | nuPlan maps | 1 GB, 1 hour through a slow proxy, 1.4 GB on disk | same files as the earlier copy, which only adds the devkit's own caches |
 | one nuPlan log | 99 s | byte-identical |

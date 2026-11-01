@@ -6,13 +6,13 @@ Everything the code reads or writes lives under one root, the environment variab
 
 ```
 $LAOSIJI_DATA/
-  models/cinque.ort.onnx        the shipped openpilot model
+  models/driving_model.ort.onnx the shipped openpilot driving model
   third_party/alpasim/          pinned AlpaSim checkout + its venv
   third_party/scorer/           pinned AlpaSim commit of the scorer
   third_party/nre-rootfs/       unpacked NuRec renderer
-  envs/train/                   training and driver environment
+  envs/train/ envs/python/      training and driver environment, its interpreter
   raw/nuplan/ raw/navtrain/     nuPlan maps, logs, navtrain sensor blobs
-  scenes/nurec/ scenes/nuplan/  simulator scenes
+  scenes/nurec/ scenes/nuplan/ scenes/nuplan_after160/   simulator scenes, nuPlan scene cache with the longer log window
   stores/<part>/                one row store (below)
   sweeps/<sweep>/               one rollout sweep (below)
   runs/<name>/                  one training
@@ -37,7 +37,7 @@ Parts: `navtrain.00` .. `navtrain.11`, `yawrate.00` .. `yawrate.11`, `nuplan`, `
 
 ## Checkpoint: `runs/<name>/ckpt-final.pt`
 
-`torch.save({"net": {name: tensor}, "adapter": state_dict, "step": int})`. `net` holds the fine-tuned plan pathway, keyed as `OnnxGraph.params`; `adapter` the ego adapter and route branch. The driver takes the path of this file. `model.policy.Policy(onnx_path)` with `load_state(ckpt)` is the single way to build it; `Policy.forward(front, ego, tc)` takes `front` (B, 8, 32, 512), `ego` (B, 220), `tc` (B, 2) and returns outputs (B, 1086).
+`torch.save({"net": {name: tensor}, "adapter": state_dict, "step": int})`. `net` holds the fine-tuned plan pathway, keyed as `OnnxGraph.params`; `adapter` the ego adapter and route branch. The driver takes the path of this file. `model.policy.Policy(onnx_path)` with `load_state(ckpt)` is the single way to build it; `Policy.forward(front, ego, tc)` takes `front` (B, 8, 32, 512), `ego` (B, 220), `tc` (B, 2) and returns the model's full output vector (B, 18452); `shipped.npz` keeps the 1086 columns the loss reads.
 
 ## Simulation run
 
@@ -84,4 +84,4 @@ Rows per batch follow from the pools: 32 hinge-only rows split evenly over the `
 
 ## Job chain
 
-`python -m laosiji.chain` prints the whole chain as JSON: a list of `{"name", "cmd": [argv], "gpu_gb", "cpus", "ram_gb", "after": [names]}`. `python -m laosiji.cluster run <jobs.json>` runs such a list.
+`python -m laosiji.chain` prints the whole chain as JSON: a list of `{"name", "cmd": [argv], "gpu_gb", "cpus", "ram_gb", "after": [names]}`, 197 jobs. `python -m laosiji.chain --smoke` prints a cut-down version of every stage. `python -m laosiji.cluster run <jobs.json>` runs such a list.

@@ -10,12 +10,12 @@ import onnx
 import torch
 import torch.nn as nn
 
+from ..common import T_IDXS
 from .adapter import Adapter
 from .graph import DTYPE, OnnxGraph
 
 ACTION_T = (0.275, 0.525)                                    # the policy's action_t input
 PLAN_NODES = (479, 665)                                      # graph nodes of the off-policy temporal summarizer and its plan head
-T_IDXS = np.array([10.0 * (i / 32) ** 2 for i in range(33)])  # the plan's time grid (s)
 T8 = 0.5 * np.arange(1, 9)                                   # the 8 poses a plan is scored on (s)
 
 

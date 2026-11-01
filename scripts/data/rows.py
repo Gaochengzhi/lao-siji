@@ -36,6 +36,8 @@ import numpy as np  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from laosiji import paths  # noqa: E402
+from laosiji.common import wrap  # noqa: E402
+from laosiji.rollout.surface import PLAIN, Canvas  # noqa: E402
 from laosiji.serve.frames import ego_row  # noqa: E402
 from laosiji.serve.route import finite, in_rig, merge, to_local, window  # noqa: E402
 
@@ -48,16 +50,10 @@ SLOT_T = np.round(np.arange(-7, 1) * 0.2, 3)              # the 8 policy slots
 ALL_T = np.round(np.union1d(KEY_T, SLOT_T), 3)
 SIG, AMAX, P_RECENT, DY_RECENT, DY_WALK, YMAX, VMIN = np.radians(1.0), np.radians(2.5), 0.4, 0.3, 1.0, 2.0, 3.0
 TRACK, ROUTE_START = 20, 40.0                             # frames of the log track, AlpaSim's route_start_offset_m
-X0, Y0, RES, NH, NW = -8.0, -24.0, 0.5, 128, 96           # raster: x -8 .. 56 m, y -24 .. 24 m, + inside, clipped to +-20 m
-FINE, PAD = 0.25, 8.0                                     # the signed distance is taken on a 0.25 m canvas with a margin
-CX0, CY0, NX, NY = X0 - PAD, Y0 - PAD, int((NH * RES + 2 * PAD) / FINE), int((NW * RES + 2 * PAD) / FINE)
+CANVAS = Canvas(PLAIN)
 LAYERS = ("lane_groups_polygons", "intersections", "carpark_areas")   # the surface the NAVSIM scorer's drivable check reads
 REACH = 80.0                                              # m around the ego a surface polygon is taken from
 RANK, _city = {}, {}                                      # token -> rank, shared with the forked workers; per worker the cities in memory
-
-
-def wrap(a):
-    return (np.asarray(a) + np.pi) % (2 * np.pi) - np.pi
 
 
 def heading(q):
@@ -110,33 +106,13 @@ def surface(loc):
     return _city["surface"][loc]
 
 
-def ring(xy, g):
-    p = relative(np.asarray(g), np.c_[np.asarray(xy)[:, :2], np.zeros(len(xy))])
-    return np.round(np.stack([(p[:, 1] - CY0) / FINE - 0.5, (p[:, 0] - CX0) / FINE - 0.5], -1) * 16).astype("i4")
-
-
 def raster(loc, g):
-    """Signed distance (NH, NW) to the drivable surface at the pose g (x, y, yaw): cell means of the 0.25 m canvas."""
-    import cv2
-    from scipy.ndimage import distance_transform_edt as edt
+    """Signed distance (NH, NW) to the drivable surface at the pose g (x, y, yaw)."""
     from shapely import box
     from shapely.ops import unary_union
     polys, tree = surface(loc)
     near = polys[tree.query(box(g[0] - REACH, g[1] - REACH, g[0] + REACH, g[1] + REACH), predicate="intersects")]
-    img = np.zeros((NX, NY), np.uint8)
-    if len(near):
-        u = unary_union(near)
-        for p in (u.geoms if hasattr(u, "geoms") else [u]):
-            cv2.fillPoly(img, [ring(p.exterior.coords, g)], 1, shift=4)
-            for h in p.interiors:
-                cv2.fillPoly(img, [ring(h.coords, g)], 0, shift=4)
-    ins = img > 0
-    if not ins.any():
-        return np.full((NH, NW), -20.0, np.float16)
-    d = edt(ins) - edt(~ins)
-    d = np.where(ins, d - 0.5, d + 0.5) * FINE
-    m = int(PAD / FINE)
-    return np.clip(d[m:NX - m, m:NY - m].reshape(NH, 2, NW, 2).mean((1, 3)), -20, 20).astype(np.float16)
+    return CANVAS.sdf(CANVAS.fill(unary_union(near) if len(near) else None, g) > 0)
 
 
 # ---------------------------------------------------------------- route
@@ -278,7 +254,7 @@ def write_part(k, Q, ratio_all):
     n = len(Q)
     has = np.array([q["sdf"] is not None for q in Q])
     ix = np.where(has, np.cumsum(has) - 1, -1).astype("i4")
-    np.savez(nav / "road.npz", sdf=np.stack([q["sdf"] for q in Q if q["sdf"] is not None]), ix=ix, geom=np.array([X0, Y0, RES, RES], np.float32))
+    np.savez(nav / "road.npz", sdf=np.stack([q["sdf"] for q in Q if q["sdf"] is not None]), ix=ix, geom=np.array(PLAIN, np.float32))
     np.savez(nav / "render.npz", ys=np.zeros((n, 8), np.float32), ps=np.zeros((n, 8), np.float32), **render)
 
     speed = np.hypot(*v_field.T)                          # the logged field, as the rows' selection was defined on it

@@ -16,6 +16,8 @@ import numpy as np
 from PIL import Image
 from scipy.interpolate import CubicHermiteSpline, CubicSpline
 
+from ..common import T_IDXS
+
 FRAME = (2, 6, 128, 256)                        # [road, wide] x 4 luma planes + 2 chroma planes
 W, H = 512, 256
 ROAD_K = np.array([[910.0, 0, 256.0], [0, 910.0, 47.6], [0, 0, 1]])
@@ -27,7 +29,6 @@ SLOT_T = np.round(np.arange(-7, 1) * 0.2, 3)    # the 8 policy slots, oldest fir
 T_KEY = np.array([-1.5, -1.0, -0.5, 0.0])       # the 4 ego history times
 SLOT_US, KEY_US = np.round(SLOT_T * 1e6).astype(np.int64), np.round(T_KEY * 1e6).astype(np.int64)
 SLOT_TOL_US = 30_000
-T_IDXS = np.array([10.0 * (i / 32) ** 2 for i in range(33)])   # the plan's time grid
 T_OUT = np.arange(1, 9) * 0.5                   # the 8 served poses
 POOL = ThreadPoolExecutor(len(SLOT_T))
 cv2.setNumThreads(1)                            # the slot warps are threaded here

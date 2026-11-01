@@ -9,10 +9,6 @@ PATH_ARCS = np.arange(-20.0, 101.0)                          # arcs of a row's p
 V_STOPPED, V_DEPART, V_CREEP, V_CREEP_EGO = 0.5, 1.0, 2.0, 3.0
 
 
-def wrap(a):
-    return (np.asarray(a) + np.pi) % (2 * np.pi) - np.pi
-
-
 def to_row_frame(poses, anchor):
     """Local poses (N, m, 3) -> the row frames at anchor (N, 3); the yaw is not wrapped."""
     c, s = np.cos(anchor[:, 2])[:, None], np.sin(anchor[:, 2])[:, None]

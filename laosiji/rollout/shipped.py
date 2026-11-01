@@ -29,7 +29,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("part")
     a = ap.parse_args()
-    d, model_path = paths.data("stores", a.part), paths.data("models", "cinque.ort.onnx")
+    d, model_path = paths.data("stores", a.part), paths.data("models", "driving_model.ort.onnx")
     lht = np.load(d / "rows.npz")["lht"]
     tokens = np.load(d / "tokens.npy", mmap_mode="r")
     n = len(lht)

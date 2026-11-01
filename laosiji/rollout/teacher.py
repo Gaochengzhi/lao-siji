@@ -10,7 +10,7 @@ from __future__ import annotations
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
 
-from .track import wrap
+from ..common import wrap
 
 STEP_M, SMOOTH_M, OFFSET_SMOOTH_M, OFFSET_CLIP_M = 0.25, 3.0, 10.0, 0.5
 ROUTE_START_OFFSET_M = 40.0                  # the rollouts' route_start_offset_m

@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..common import wrap
+
 N_PT, NF = 40, 5
 OFFS = -6.0 + 2.0 * np.arange(N_PT)             # arc offsets (m) of the fed route points from the ego's projection
 EXTEND = 1.0                                    # m: a newer message extends the merged polyline with the points beyond its end by more than this
@@ -237,10 +239,6 @@ class RouteHold:
 
 
 # ---------------------------------------------------------------- takeover
-def wrap(a):
-    return (np.asarray(a) + np.pi) % (2 * np.pi) - np.pi
-
-
 def arcs(P):
     return np.r_[0.0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]
 

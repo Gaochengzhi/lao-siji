@@ -63,7 +63,7 @@ def main():
     ex, q = ProcessPoolExecutor(a.workers), deque()           # the workers fork before the card is touched
     todo = iter(np.arange(n)[i:i + CHUNK] for i in range(0, n, CHUNK))
     q.extend(ex.submit(chunk, r) for _, r in zip(range(2 * a.workers), todo))
-    net = Vision(paths.data("models/cinque.ort.onnx")).to(dev).eval()
+    net = Vision(paths.data("models/driving_model.ort.onnx")).to(dev).eval()
     while q:
         rows, cur = q.popleft().result()
         q.extend(ex.submit(chunk, r) for _, r in zip(range(1), todo))

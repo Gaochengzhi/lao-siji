@@ -18,7 +18,8 @@ import numpy as np
 from scipy.ndimage import gaussian_filter1d
 
 from .teacher import A_LAT_LIMIT, lane_return_path, lateral_read, place
-from .track import T_LABEL_US, wrap
+from ..common import wrap
+from .track import T_LABEL_US
 
 FOLLOW = dict(T=1.782, s0=3.398, T_hard=0.843, a_acc=0.669, b_comf=0.852, a_launch=1.347, a_lat=2.799)
 DT, N_STEPS, TAU_S, DELTA, B_MAX, JERK_UP, V_MAX = 0.1, 40, 0.4, 4.0, 6.0, 5.0, 36.0

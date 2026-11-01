@@ -2,7 +2,7 @@
 
   python scripts/data/fetch_model.py
 
-Writes models/cinque.onnx (the file the car runs) and models/cinque.ort.onnx, the same graph with tinygrad's custom Contiguous node (a layout hint) as
+Writes models/driving_model.onnx (the file the car runs) and models/driving_model.ort.onnx, the same graph with tinygrad's custom Contiguous node (a layout hint) as
 an ONNX Identity so that onnx and onnxruntime load it.
 """
 import sys
@@ -19,7 +19,7 @@ SIZE, SHA = 766354845, "404a18cfd86d29637d20c697dfde245bb47c666ae016730ab674c65f
 
 
 def main():
-    src = hf.fetch(REPO, FILE, paths.data("models/cinque.onnx"), SIZE, SHA, kind="model")
+    src = hf.fetch(REPO, FILE, paths.data("models/driving_model.onnx"), SIZE, SHA, kind="model")
     m = onnx.load(str(src), load_external_data=False)
     custom = [n for n in m.graph.node if n.domain]
     assert {(n.domain, n.op_type) for n in custom} == {("org.tinygrad", "Contiguous")}, "unexpected custom nodes"
@@ -28,8 +28,8 @@ def main():
         del n.attribute[:]
     del m.opset_import[:]
     m.opset_import.append(onnx.helper.make_opsetid("", 20))
-    onnx.save(m, str(paths.data("models/cinque.ort.onnx")))
-    print(hf.sha256(paths.data("models/cinque.ort.onnx")))
+    onnx.save(m, str(paths.data("models/driving_model.ort.onnx")))
+    print(hf.sha256(paths.data("models/driving_model.ort.onnx")))
 
 
 if __name__ == "__main__":

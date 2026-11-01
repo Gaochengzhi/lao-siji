@@ -88,7 +88,7 @@ class Planner:
     """Encoder and policy on the card, one forward at a time."""
 
     def __init__(self, ckpt: str, dev: str = "cuda"):
-        onnx_path = paths.data("models", "cinque.ort.onnx")
+        onnx_path = paths.data("models", "driving_model.ort.onnx")
         self.dev, self.lock = torch.device(dev), threading.Lock()
         self.policy = Policy(onnx_path)
         self.policy.load_state(ckpt)

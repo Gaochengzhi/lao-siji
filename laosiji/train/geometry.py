@@ -14,9 +14,10 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-FRONT, REAR, HALF_W = 4.049, -1.127, 1.1485                  # nuPlan Pacifica about the rear axle
+from ..common import FRONT, HALF_W, MID, REAR
+
 CORNERS = [[FRONT, HALF_W], [FRONT, -HALF_W], [REAR, HALF_W], [REAR, -HALF_W]]
-MIDPOINTS = [[FRONT, 0.0], [REAR, 0.0], [1.461, HALF_W], [1.461, -HALF_W]]   # a box side over a convex road corner reads negative too
+MIDPOINTS = [[FRONT, 0.0], [REAR, 0.0], [MID, HALF_W], [MID, -HALF_W]]   # a box side over a convex road corner reads negative too
 FOOTPRINTS = torch.tensor([CORNERS + CORNERS, CORNERS + MIDPOINTS])          # [4 corners, repeated | 8 points] (2, 8, 2)
 OUTSIDE = 20.0                                               # m, a footprint point outside the raster's canvas
 LATERAL_REACH = 3.0                                          # objects further to the side do not count, unless overlapping

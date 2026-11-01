@@ -12,14 +12,13 @@ from scipy.ndimage import binary_dilation
 from scipy.ndimage import distance_transform_edt as edt
 from scipy.ndimage import label as components
 
-from .track import wrap
+from ..common import FRONT, HALF_W, MID, REAR, wrap
 
 NH, NW, FINE, PAD = 128, 96, 0.25, 8.0
 PLAIN = (-8.0, -24.0, 0.5, 0.5)              # x0, y0, cell x, cell y: x -8 .. 56 m
 STRETCHED = (-8.0, -24.0, 1.25, 0.5)         # x -8 .. 152 m
 BANDS = ((0, 320, 0), (256, 576, 288), (512, 704, 544))   # fine-canvas rows of each 80 m band: lo, hi, rows taken from here on
 LEVEL_M, MAP_REACH_M, MARGIN = 3.0, 170.0, 0.3
-FRONT, REAR, HALF_W, MID = 4.049, -1.127, 1.1485, 1.461   # nuPlan Pacifica about the rear axle
 CORNERS = np.array([[FRONT, HALF_W], [FRONT, -HALF_W], [REAR, HALF_W], [REAR, -HALF_W]])
 CORNERS_AND_SIDES = np.r_[CORNERS, [[FRONT, 0.0], [REAR, 0.0], [MID, HALF_W], [MID, -HALF_W]]]
 BINS_DEG = np.arange(-90.0, 91.0, 30.0)
