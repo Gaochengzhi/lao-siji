@@ -1,0 +1,26 @@
+# Sweeps 1 and 2 relabeled, sweep 3 added. DAgger rows also before step 10000. Rolled out for sweep 4.
+seed = 0
+steps = 19500
+compile = true
+diagnostics = true
+snapshot_steps = [10000]
+
+[pool]
+store = "pool_sweep3"
+rows = 40
+start = 10000
+weights = "labels/weights/sweep3.npz"
+lateral_raster = "labels/lateral/nuplan"
+early_rows = 8
+early_weights = "labels/weights/sweep3_early.npz"
+road_sources = [
+    { file = "labels/road/sweep3/road.npz" },
+    { file = "labels/road/sweep12/road.npz", weight = 3.0, footprint = "pacifica_mid" },
+]
+
+[second]
+at = 10000
+
+[corrections]
+ego_velocity = "labels/fixes/ego_velocity_sweep3.npz"
+targets = "labels/fixes/targets_sweep3.npz"

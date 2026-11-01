@@ -1,0 +1,26 @@
+# The final policy: the same recipe with sweep 4 and seed 1.
+seed = 1
+steps = 19500
+compile = true
+diagnostics = true
+snapshot_steps = [10000]
+
+[pool]
+store = "pool_final"
+rows = 44
+start = 10000
+weights = "labels/weights/final.npz"
+lateral_raster = "labels/lateral/nuplan"
+early_rows = 12
+early_weights = "labels/weights/final_early.npz"
+road_sources = [
+    { file = "labels/road/sweep3/road.npz" },
+    { file = "labels/road/sweep124/road.npz", weight = 3.0, footprint = "pacifica_mid" },
+]
+
+[second]
+at = 10000
+
+[corrections]
+ego_velocity = "labels/fixes/ego_velocity_final.npz"
+targets = "labels/fixes/targets_final.npz"

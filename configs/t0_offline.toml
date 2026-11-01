@@ -1,0 +1,3 @@
+# Offline only: shipped weights + fresh adapter + route branch on navtrain and yaw-rate rows. Its rollouts in nuPlan scenes start the pool.
+seed = 0
+steps = 10000
