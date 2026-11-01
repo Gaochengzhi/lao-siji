@@ -9,6 +9,7 @@ Writes scenes/nuplan_after160/nuplan_test/, built by the simulator's own trajdat
 import argparse
 import os
 import sys
+import types
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -18,6 +19,14 @@ AFTER, BEFORE = 160, 30                                   # steps of 0.1 s after
 VECTOR_MAP = dict(collate=False, incl_road_areas=True, incl_road_edges=True, incl_road_lanes=True, incl_traffic_signs=True, incl_wait_lines=True, keep_in_memory=True)
 
 
+def devkit_types():
+    """The logs pickle the camera calibration as the nuPlan devkit's list subclasses; these names are all that reading them takes."""
+    types_ = types.ModuleType("nuplan.database.common.data_types")
+    for name in ("Translation", "Rotation", "CameraIntrinsic"):
+        setattr(types_, name, type(name, (list,), {"__module__": types_.__name__}))
+    sys.modules.update({n: types.ModuleType(n) for n in ("nuplan", "nuplan.database", "nuplan.database.common")} | {types_.__name__: types_})
+
+
 def main():
     from alpasim_runtime.config import UserSimulatorConfig
     from alpasim_runtime.scene_loader import trajdata_provider_config_to_params
@@ -25,6 +34,7 @@ def main():
     from trajdata.dataset import UnifiedDataset
     from trajdata.dataset_specific.nuplan import nuplan_utils
 
+    devkit_types()
     ap = argparse.ArgumentParser()
     ap.add_argument("--workers", type=int, default=len(os.sched_getaffinity(0)))
     ap.add_argument("--scenes", type=Path)
