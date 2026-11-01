@@ -20,6 +20,7 @@ a_i ~ N(0, 1 deg) clipped at 2.5 deg; with probability 0.4 only the last increme
 error: dy at t0, U(+-0.3 m) for those rows, else U(+-1 m), integrating speed x heading error. The target is the logged future in the perturbed frame.
 """
 import argparse
+import logging
 import os
 import pickle
 import re
@@ -111,7 +112,7 @@ def surface(loc):
 
 def ring(xy, g):
     p = relative(np.asarray(g), np.c_[np.asarray(xy)[:, :2], np.zeros(len(xy))])
-    return np.round(np.stack([(p[:, 1] - CY0) / FINE - 0.5, (p[:, 0] - CX0) / FINE - 0.5], -1) * 16).astype(np.int32)
+    return np.round(np.stack([(p[:, 1] - CY0) / FINE - 0.5, (p[:, 0] - CX0) / FINE - 0.5], -1) * 16).astype("i4")
 
 
 def raster(loc, g):
@@ -276,7 +277,7 @@ def write_part(k, Q, ratio_all):
     np.savez(nav / "rows.npz", ego=np.c_[ego_rows(pose, vel, ax, cmd), route], fut=fut.astype(np.float32), kind="offline", **base)
     n = len(Q)
     has = np.array([q["sdf"] is not None for q in Q])
-    ix = np.where(has, np.cumsum(has) - 1, -1).astype(np.int32)
+    ix = np.where(has, np.cumsum(has) - 1, -1).astype("i4")
     np.savez(nav / "road.npz", sdf=np.stack([q["sdf"] for q in Q if q["sdf"] is not None]), ix=ix, geom=np.array([X0, Y0, RES, RES], np.float32))
     np.savez(nav / "render.npz", ys=np.zeros((n, 8), np.float32), ps=np.zeros((n, 8), np.float32), **render)
 
@@ -295,6 +296,7 @@ def write_part(k, Q, ratio_all):
 
 
 def main():
+    logging.disable(logging.WARNING)                      # the route generator warns once per ambiguous lane
     assert os.environ.get("PYTHONHASHSEED") == "0", "set PYTHONHASHSEED=0: AlpaSim's map route search depends on it"
     ap = argparse.ArgumentParser()
     ap.add_argument("--workers", type=int, default=len(os.sched_getaffinity(0)))
