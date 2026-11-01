@@ -67,7 +67,7 @@ renderer() {
 }
 
 ck uv       uv --version
-ck gcc      gcc-11 --version
+ck gcc      bash -c 'gcc-11 --version | head -1'
 ck nvcc     bash -c 'nvcc --version | grep -o "release [0-9.]*"'
 ck driver   nvidia-smi --query-gpu=driver_version,name,memory.total --format=csv,noheader
 ck train    train_gpu

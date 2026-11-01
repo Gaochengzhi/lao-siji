@@ -11,7 +11,7 @@ uv python install "$ALPASIM_PYTHON"
 # src/utils_rs is a Rust extension; the toolchain stays inside the venv and is only needed for this build.
 export RUSTUP_HOME=${RUSTUP_HOME:-$ALPASIM/.venv/rust/rustup} CARGO_HOME=${CARGO_HOME:-$ALPASIM/.venv/rust/cargo}
 export PATH=$CARGO_HOME/bin:$PATH MATURIN_PEP517_ARGS=--locked
-command -v cargo >/dev/null || curl -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain "$RUST_TOOLCHAIN"
+[[ -x $CARGO_HOME/bin/cargo ]] || curl -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain "$RUST_TOOLCHAIN"
 
 # --no-config: the workspace's own uv settings need upload dates that a mirror may not serve, and the lock replaces them.
 uv="uv pip --no-config"
