@@ -6,9 +6,9 @@ Mean of a - b over the scenes both scored with a bootstrap 95 % CI over scenes, 
 import sys
 
 import numpy as np
-import pandas as pd
+import pandas
 
-A, B = (pd.read_csv(f).set_index("scene") for f in sys.argv[1:3])
+A, B = (pandas.read_csv(f).set_index("scene") for f in sys.argv[1:3])
 both = A.index.intersection(B.index)
 a, b = A.loc[both], B.loc[both]
 d = (a.score - b.score).to_numpy()

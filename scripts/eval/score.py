@@ -31,7 +31,7 @@ from laosiji.paths import data  # noqa: E402
 
 sys.path.insert(0, str(data("third_party/scorer/src/eval/src")))    # wins over the eval package in the venv
 import numpy as np  # noqa: E402
-import pandas as pd  # noqa: E402
+import pandas  # noqa: E402
 
 FULL = 0.98
 AT_FAULT = ("offroad", "AF-front", "side")
@@ -202,7 +202,7 @@ def main():
             place = done.get(str(dst / "rollouts" / r["clipgt_id"] / r["rollout_id"] / "metrics.parquet"), {}).get("place", "")
             fail = failure(score, r["metrics"] if score == 0 else n["metrics"], first_events(rd / "metrics.parquet") if score == 0 else {}, place)
             rows.append(dict(scene=r["clipgt_id"], score=score, zero=int(score == 0), at_fault=int(score == 0 and fail in AT_FAULT), failure=fail))
-    t = pd.DataFrame(rows).sort_values("scene")
+    t = pandas.DataFrame(rows).sort_values("scene")
     t.to_csv(out / "scenes.csv", index=False)
     table = ("| scenes scored | flat mean | zeros | at-fault zeros |\n|--:|--:|--:|--:|\n"
              f"| {len(t)} | {t.score.mean():.4f} | {t.zero.sum()} | {t.at_fault.sum()} |\n")
