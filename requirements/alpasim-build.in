@@ -1,0 +1,7 @@
+# Build-time packages of the AlpaSim members and of the one sdist in alpasim.lock. alpasim-build.lock: scripts/setup/lock.sh.
+setuptools==81.0.0
+wheel==0.48.0
+hatchling==1.33.0
+maturin==1.16.0
+grpcio-tools==1.62.3
+protobuf==4.25.9
