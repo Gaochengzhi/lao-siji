@@ -5,6 +5,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../requirements"
 args=(--generate-hashes --no-annotate --python-platform x86_64-manylinux_2_35 --custom-compile-command scripts/setup/lock.sh "$@")
-uv pip compile train.in -o train.lock --python-version 3.11 "${args[@]}"
-uv pip compile alpasim.in -o alpasim.lock --python-version 3.12 --no-deps "${args[@]}"
-uv pip compile alpasim-build.in -o alpasim-build.lock --python-version 3.12 "${args[@]}"
+uv pip compile -q train.in -o train.lock --python-version 3.11 "${args[@]}"
+uv pip compile -q alpasim.in -o alpasim.lock --python-version 3.12 --no-deps "${args[@]}"
+uv pip compile -q alpasim-build.in -o alpasim-build.lock --python-version 3.12 "${args[@]}"
