@@ -15,6 +15,10 @@ Status: skeleton. The stages below are the intended chain; commands are added as
 | 6 | read the exam and rebuild the score tables | `scripts/eval/` |
 | 7 | build and check the driver image | `docker/`, `tests/` |
 
+## Setup (stage 0)
+
+[docs/setup.md](docs/setup.md) has the commands. The two environments download 8.07 GB of wheels (3.14 GB training, 4.93 GB AlpaSim), and the renderer pull is 14.3 GB more. The time depends on your network, not on the host: pick a fast package index before starting. `scripts/setup/check.sh` is this stage's check.
+
 ## Training (stages 3 and 5)
 
 All data lives under one root, the environment variable `LAOSIJI_DATA`; `laosiji/paths.py` lists the layout. Each training is one file in `configs/`, in chain order:
