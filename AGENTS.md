@@ -1,47 +1,117 @@
 # Reproducing Lao Siji
 
-Entry point for a coding agent new to this project. Work through the stages in order. Each stage will state its inputs, commands, expected cost, outputs and a check against `manifests/`; do not start a stage until the previous stage's check passes.
+Entry point for a coding agent new to this project. You get code only: no weights, no rollouts. Work through the stages in order and do not start a stage until the previous one's check passes. All data lives under one root, `LAOSIJI_DATA`; [docs/layout.md](docs/layout.md) is the layout and every interface between the parts.
 
-Status: skeleton. The stages below are the intended chain; commands are added as each stage is migrated and tested.
-
-| stage | goal | lives in |
-|:--|:--|:--|
-| 0 | prepare the server: environments, pinned third-party sources, GPU pool | `scripts/setup/`, `laosiji/cluster/` |
-| 1 | download raw data and shipped model weights | `scripts/data/` |
-| 2 | process data into training samples | `scripts/data/` |
-| 3 | build the rollout policies | `laosiji/train/`, `configs/` |
-| 4 | roll out in AlpaSim and label the rollouts | `scripts/rollout/`, `laosiji/rollout/` |
-| 5 | train the final policy | `laosiji/train/`, `configs/` |
-| 6 | read the exam and rebuild the score tables | `scripts/eval/` |
-| 7 | build and check the driver image | `docker/`, `tests/` |
-
-## Setup (stage 0)
-
-[docs/setup.md](docs/setup.md) has the commands. The two environments download 8.07 GB of wheels (3.14 GB training, 4.93 GB AlpaSim), and the renderer pull is 14.3 GB more. The time depends on your network, not on the host: pick a fast package index before starting. `scripts/setup/check.sh` is this stage's check.
-
-## Training (stages 3 and 5)
-
-All data lives under one root, the environment variable `LAOSIJI_DATA`; `laosiji/paths.py` lists the layout. Each training is one file in `configs/`, in chain order:
-
-| config | rows | then |
-|:--|:--|:--|
-| `t0_offline` | navtrain, yaw-rate | roll out in the nuPlan scenes |
-| `t1_nuplan` | + hinge-only rows of those rollouts from step 10000 | PAI sweep 1 |
-| `t2_sweep1` | + sweep 1 | PAI sweep 2 |
-| `t3_sweep2` | + sweep 2 | PAI sweep 3 |
-| `t4_relabeled` | sweeps 1, 2 relabeled, + sweep 3, pool rows before step 10000 too | PAI sweep 4 |
-| `t5_final` | + sweep 4, seed 1 | the final policy |
-
-```
-python -m laosiji.train configs/t5_final.toml --name final
+```bash
+export LAOSIJI_DATA=/path/to/data
+T=$LAOSIJI_DATA/envs/train/bin/python
+A=$LAOSIJI_DATA/third_party/alpasim/.venv/bin/python
+export PYTHONPATH=$PWD       # every command below runs from the repository root
 ```
 
-A run writes `runs/<name>/` under the root and never overwrites a finished run. Each training starts from the shipped weights: earlier policies are data sources only. One training needs more than 24 GB of card memory and about one card-hour.
+| stage | goal | detail | cost |
+|:--|:--|:--|--:|
+| 0 | environments, AlpaSim, scorer, renderer | [docs/setup.md](docs/setup.md) | about 40 min, 8 GB of wheels, 14 GB renderer |
+| 1 | download | [docs/data.md](docs/data.md) | days on a slow link, about 3 TB |
+| 2 | process into rows | [docs/data.md](docs/data.md) | 2 min CPU, about 2.6 GPU job-hours |
+| 3 | the chain: trainings and sweeps | [docs/rollout.md](docs/rollout.md), [docs/cluster.md](docs/cluster.md) | see stage 3 |
+| 4 | exam read and score | [docs/eval.md](docs/eval.md) | see stage 4 |
+| 5 | driver image | [docs/docker.md](docs/docker.md) | optional |
 
-`tests/scalar_identity.py REF/events.jsonl NEW/events.jsonl --upto 100` compares two runs bit for bit. Eager runs repeat each other, compiled runs repeat each other, and an eager run does not repeat a compiled one, so `compile` is part of a config.
+You need a Linux server with several GPUs of more than 24 GB each: a training runs out of memory at 24 GB. Access: NuRec scenes are gated on Hugging Face (accept the terms, log in); nuPlan data follows its own licence terms. See `docs/data.md`, section Terms.
 
 ## Rules for long runs
 
-- Every GPU job goes through the pool in `laosiji/cluster/`; it allocates cards, cores and ports.
-- Chain stages through pool dependencies and submit the whole chain at once.
+- Every GPU job goes through `python -m laosiji.cluster run jobs.json`. It places jobs by booked memory, follows `after`, resumes on a rerun and writes one log per job. Do not pick cards by hand.
+- Chain stages through `after` and submit the whole chain at once. N independent runs are N jobs.
 - Do not poll a running job in a loop. Block once on its completion flag.
+- Smoke before a full run: `--smoke` first, then all.
+
+## Stage 0: setup
+
+Inputs: a GPU Linux host, `uv`, gcc, the CUDA toolkit (host table in `docs/setup.md`).
+
+```bash
+bash scripts/setup/train_env.sh
+bash scripts/setup/alpasim_env.sh
+bash scripts/setup/scorer.sh
+bash scripts/setup/renderer.sh
+bash scripts/setup/check.sh
+```
+
+Outputs: `envs/train`, `third_party/{alpasim,scorer,nre-rootfs}`. Check: `check.sh` exits 0.
+
+## Stage 1: download
+
+Inputs: Hugging Face login with the NuRec terms accepted. Pins and sizes are in `manifests/`.
+
+```bash
+$T scripts/data/fetch_model.py
+$A scripts/data/fetch_navtrain.py maps filter logs navtrain
+$A scripts/data/fetch_scenes.py nuplan
+$A scripts/data/fetch_nuplan_logs.py
+$A scripts/data/build_after160.py
+$A scripts/data/fetch_scenes.py nurec
+```
+
+Each script resumes and checks the Hub's size and sha256. Outputs: `models/`, `raw/`, `scenes/`. Check: `manifests/files.toml`.
+
+## Stage 2: process
+
+```bash
+PYTHONHASHSEED=0 $A scripts/data/rows.py --workers 48
+$T scripts/data/tokens.py navtrain.00 --workers 8      # one GPU job per part: navtrain.00 .. 11, yawrate.00 .. 11
+$T -m laosiji.rollout.shipped navtrain.00              # every part
+```
+
+Outputs: `stores/navtrain.00 .. 11`, `stores/yawrate.00 .. 11`, 103 288 + 69 572 rows. Check: row counts as above; `$T -m laosiji.chain --smoke` in stage 3 reads them.
+
+## Stage 3: the chain
+
+Intermediate policies only supply rollouts: every training starts from the shipped weights.
+
+```text
+shipped model + offline rows -> t0 -> nuPlan rollouts -> t1 -> PAI sweep 1 -> t2 -> PAI sweep 2 -> t3 -> PAI sweep 3 -> t4 -> PAI sweep 4 -> final, seeds 0, 1, 2
+```
+
+Each stage's training is its pool list; see Recipe in `docs/layout.md`. First the whole loop at small scale, on its own root that links `models/`, `scenes/`, `third_party/`, `envs/` and the offline stores:
+
+```bash
+$T -m laosiji.chain --smoke > smoke.json
+$T -m laosiji.cluster run smoke.json --log-dir smoke-logs
+```
+
+Then all of it:
+
+```bash
+$T -m laosiji.chain > chain.json
+$T -m laosiji.cluster run chain.json --log-dir chain-logs
+```
+
+Outputs per sweep: `stores/<part>/`; per training: `runs/<name>/ckpt-final.pt`. Rollout logs and session files go once a store is written. Peak disk during a sweep is about 300 GB.
+
+### Loss curves
+
+A training writes loss terms, learning rates and pool rows per batch every 25 steps to `runs/<name>/tb/`, mirrored in `events.jsonl`:
+
+```bash
+$T -m tensorboard.main --logdir $LAOSIJI_DATA/runs --host 127.0.0.1 --port 6006
+```
+
+## Stage 4: exam
+
+The chain ends with one read of each final seed. To read any checkpoint:
+
+```bash
+$T scripts/eval/read.py --ckpt $LAOSIJI_DATA/runs/final-s1/ckpt-final.pt --name final-s1 > read.json
+$T -m laosiji.cluster run read.json --log-dir read-logs
+$T scripts/eval/compare.py a/scenes.csv b/scenes.csv
+```
+
+Outputs: `reads/<name>/score/scenes.csv`, `table.md`.
+
+Single reads resolve 0.034 and three seeds 0.020, so compare three-seed means.
+
+## What was run
+
+Results and what was tested only on a small slice are at the end of this file once the chain has finished.
