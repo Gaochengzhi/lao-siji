@@ -53,10 +53,10 @@ def sweep(part, policy, smoke):
     return jobs
 
 
-def exam(name, ckpt, after=()):
+def exam(name, ckpt, after=(), smoke=False):
     """One simulation run per exam list, then the score. The lists stay as they are: the simulator repeats a scene only within an identical list."""
     out, jobs, runs = data("reads", name), [], []
-    for chunk in sorted((ROOT / "manifests/scenes/exam").glob("*.txt")):
+    for chunk in sorted((ROOT / "manifests/scenes/exam").glob("*.txt"))[:1 if smoke else None]:
         runs.append(str(out / chunk.stem))
         cmd = [sys.executable, "-m", "laosiji.serve.sim", "--out", runs[-1], "--scenes", chunk, "--ckpt", ckpt, "--track", "pai"]
         jobs.append(job(f"read-{name}-{chunk.stem}", cmd, after, **ROLL["pai"]))
@@ -74,7 +74,7 @@ def chain(smoke=False, start="t0"):
     for seed in SEEDS[:1 if smoke else None]:
         name = f"final-s{seed}"
         jobs.append(training(name, FINAL_POOLS, seed, after, smoke))
-        jobs += exam(name, data("runs", name, "ckpt-final.pt"), [name])
+        jobs += exam(name, data("runs", name, "ckpt-final.pt"), [name], smoke)
     return jobs
 
 
