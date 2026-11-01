@@ -1,0 +1,146 @@
+\documentclass{article}
+
+% Lao Siji technical report, AlpaSim E2E Closed Loop Challenge, PAI-AV track.
+% Built on the organisers' template (alpasim_technical_report.tex, kept for reference).
+\PassOptionsToPackage{numbers}{natbib}
+\usepackage[preprint]{neurips_2026}
+\makeatletter
+\renewcommand{\@noticestring}{}
+\makeatother
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{iftex}
+% Chinese glyphs for the title footnote: xeCJK under XeTeX, CJKutf8 under pdfLaTeX.
+\ifXeTeX
+  \usepackage{xeCJK}\setCJKmainfont{Songti SC}
+  % fontspec resets the text fonts; restore the template's Times / Helvetica / Courier look.
+  \setmainfont{texgyretermes}[Extension=.otf, UprightFont=*-regular, BoldFont=*-bold, ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+  \setsansfont{texgyreheros}[Extension=.otf, UprightFont=*-regular, BoldFont=*-bold, ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+  \setmonofont{texgyrecursor}[Extension=.otf, UprightFont=*-regular, BoldFont=*-bold, ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+  \newcommand{\zh}[1]{#1}
+\else
+  \usepackage{CJKutf8}
+  \newcommand{\zh}[1]{\begin{CJK}{UTF8}{gbsn}#1\end{CJK}}
+\fi
+
+\title{Lao Siji\thanks{\emph{Lao Siji} (\zh{老司机}) is Chinese slang for an experienced driver.}: Body-Schema Post-Training of a Production L2 Model in Neural Reconstruction}
+
+\author{
+  Chengzhi Gao$^{1,\dagger}$, Yongzhi Liu$^{1}$, Weichao Zhuang$^{1,\ddagger}$, Jinchang Xu$^{1}$, \\
+  \textbf{Fengwei Dong$^{1}$, Ziwei Wang$^{1}$, Keke Geng$^{1}$, Guodong Yin$^{1}$} \\
+  $^{1}$Southeast University \qquad Team Lao Siji \\
+  $^{\dagger}${\texttt{Gaochengzhi1999@gmail.com}} \qquad $^{\ddagger}${\texttt{wezhuang@seu.edu.cn}}
+}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We present Lao Siji, our submission to the AlpaSim E2E Closed Loop Challenge (PAI-AV track). We build upon the openpilot model, pre-trained at scale for highway driver assistance, adapting it for route-guided end-to-end driving. Full-sensor closed-loop interaction in the physical world is expensive; hence, advanced autonomous driving models rely predominantly on open-loop pre-training. However, passive sequence prediction treats the vehicle as a disembodied observer, fundamentally lacking an embodied \emph{body schema} that couples vehicle kinematics with perceptual feedback. Consequently, when deployed in closed loop, uncalibrated ego-actions distort subsequent visual inputs, triggering compounding drift that fails even basic manoeuvres, such as sharp turns. As empirical analysis confirms that the compact ($\sim$350M) pre-trained vision backbone is already sufficiently expressive for driving, we keep perception frozen and post-train only the downstream policy layers ($\sim$5\% of parameters). To instil this body schema, our post-training couples closed-loop rollouts in neural reconstruction with offline human logs. A privileged map teacher supplies self-correction targets, a body-extent loss enforces a clearance margin, and a skill-retention loss prevents catastrophic forgetting. Our final policy reaches a Policy Capability Score of 2497 on the private leaderboard.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+The AlpaSim E2E Closed Loop Challenge~\cite{alpasim_challenge} benchmarks end-to-end driving policies in neural-reconstructed real-world scenes~\cite{alpasim}. Its PAI-AV track demands continuous closed-loop control at 10\,Hz over 20\,s rollouts, offering a realistic test of actual driving capability over extended horizons. Submissions are ranked by the Policy Capability Score (PCS), which jointly models policy ability and scene difficulty via item response theory (IRT)~\cite{driveirt}.
+
+We find that the closed-loop capability of a pre-trained driving model is limited by the states it reaches under its own actions, not by its perception. Starting from the production openpilot model~\cite{openpilot} with its vision encoder frozen, post-training on human logs alone performs poorly, whereas adding its own rollouts in neural reconstruction substantially raises the score and reduces at-fault failures. We attribute this gap to a missing \emph{body schema}: open-loop imitation does not couple vehicle kinematics with the resulting perceptual feedback, which is most evident in manoeuvres such as sharp turns. Section~\ref{sec:method} details our post-training methodology, and Section~\ref{sec:exp} evaluates the benchmark performance.
+
+\section{Method}
+\label{sec:method}
+
+\subsection{Route Memory}
+\label{sec:route}
+The shipped openpilot model takes no route input. We add one through a zero-initialised adapter (Figure~\ref{fig:system}a). Since the simulator sends route points only from about 40\,m ahead, a memory carries received points by ego motion, and a learned decoder reads them into the policy tokens (Figure~\ref{fig:system}b). Masking a quarter of the log samples in training keeps a missing memory in distribution.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig_main/main_fig.pdf}
+\caption{Overview of Lao Siji. (a) Post-training adapter and policy layers with a frozen openpilot vision encoder; AlpaSim rollouts with self-correction targets return to the training data (dashed). (b) Route memory extends the route message to the ego vehicle (offsets exaggerated for illustration). (c) Two-stage post-training: composition of the data and of a batch of 128 samples; Stage 2 adds the target-free samples.}
+\label{fig:system}
+\end{figure}
+
+\subsection{Body-Schema Post-Training}
+\label{sec:body}
+Open-loop-trained policies can drift out of a turn despite accurate plan tracking (Figure~\ref{fig:body}a). Post-training is DAgger-style~\cite{dagger}: closed-loop rollouts supply on-policy states, and a map teacher gives them self-correction targets (Figure~\ref{fig:body}b). The map and the human log build targets only and are unavailable at inference. A target-free body-extent loss keeps the planned ego boxes clear of road edges and objects (Figure~\ref{fig:body}c). Target speeds are only raised above those served, so braking stays with the human samples and the serving layer. We minimise
+\begin{equation}
+\mathcal{L}=\mathcal{L}_{\mathrm{imit}}+\lambda_{\mathrm{b}}\mathcal{L}_{\mathrm{body}}+\lambda_{\mathrm{r}}\mathcal{L}_{\mathrm{retain}}.
+\end{equation}
+Training has two stages with different sample mixes (Figure~\ref{fig:system}c). Adaptation is dominated by human samples, with self-correction samples from the first step. Refinement adds the target-free samples at a tenfold lower policy learning rate. We tuned the mix in closed loop: a larger self-correction share brought no gain, so PAI-AV supplies most of the data but at most 22\% of a batch. Both stages preserve shipped skills: on retention samples the adapter is off and the plan must match the shipped one, and $\mathcal{L}_{\mathrm{retain}}$ holds the other heads to their shipped outputs.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig_body_v2/fig_body_v2.pdf}
+\caption{Three aspects of the body schema. (a) Passive schema: DiffusionDrive~\cite{diffusiondrive} (SimScale~\cite{simscale} release), never trained on its own policy's states, tracks each plan to within 0.20\,m yet leaves the road; it completes none of 24 such turns. (b) DAgger-style self-correction: a recovery target from a state 1.2\,m outside a turn. (c) Body-extent clearance: on a target-free state, the body-extent gradient moves the plan away from a kerb and a rider.}
+\label{fig:body}
+\end{figure}
+
+\subsection{Serving Layer}
+\label{sec:serving}
+The serving layer turns the plan into a reference for AlpaSim's controller. The openpilot longitudinal stack outputs acceleration, whereas the controller tracks positions, so we adapt openpilot-style cruise control and its lead MPC into speed limits along the plan (Figure~\ref{fig:system}a). A position-only MPC can steer to absorb an infeasible deceleration; the reference therefore starts at the ego speed and stays executable. On U-turns, detected as a route reversal of at least 150\textdegree{}, the reference follows the route instead of the plan.
+
+\section{Results}
+\label{sec:exp}
+We evaluate on 433 reconstructed scenes that no training rollout visits, with one rollout per scene and the Harmonizer~\cite{harmonizer} off. Two estimates approximate the private leaderboard: a calibrated mean, reweighted towards short clips, and a predicted PCS from frozen IRT items (2340 against 2337 on a held-out submission).
+
+\begin{table}[t]
+\centering
+\footnotesize
+\caption{Ablation on the 274 exam scenes shared by all runs. Intervals are 95\% paired scene bootstraps.}
+\label{tab:ablation}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrl@{}}
+\toprule
+Run & Score $\uparrow$ & Zeros $\downarrow$ & At-fault $\downarrow$ & $\Delta$ [95\% CI] \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{Baselines as shipped ($\Delta$: final policy minus row)}} \\
+py123d\_garage~\cite{garage}, before post-training, no route & 0.667 & 70 & 35 & +0.267 [+0.210, +0.322] \\
+py123d\_garage, post-trained (organisers' baseline) & 0.766 & 42 & 37 & +0.168 [+0.118, +0.218] \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{Cumulative additions ($\Delta$: against the row above)}} \\
+Offline post-training (human logs only) & 0.679 & 78 & 47 & \\
++ nuPlan rollouts as target-free samples & 0.814 & 38 & 20 & +0.135 [+0.089, +0.181] \\
++ Self-correction on PAI-AV rollouts (two sweeps) & 0.882 & 22 & 16 & +0.068 [+0.031, +0.106] \\
++ PAI-AV target-free samples, earlier correction & 0.882 & 21 & 11 & 0.000 [$-$0.031, +0.032] \\
++ Pace labels, road-edge term, clearance and lane-step filters & 0.905 & 22 & 12 & +0.024 [$-$0.007, +0.055] \\
++ Serving fixes & 0.925 & 18 & \textbf{9} & +0.019 [$-$0.001, +0.041] \\
++ Third sweep, seed 1 & 0.926 & 17 & 10 & +0.002 [$-$0.020, +0.024] \\
+\textbf{+ U-turn route takeover (final policy)} & \textbf{0.934} & \textbf{15} & 10 & +0.007 [0.000, +0.018] \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{Component removed ($\Delta$: against its intact checkpoint, 279--281 scenes)}} \\
+$-$ Skill retention on target-free samples & 0.831 & 36 & 31 & $-$0.037 [$-$0.063, $-$0.013] \\
+$-$ Route memory (emptied at inference) & 0.788 & 49 & 25 & $-$0.096 [$-$0.133, $-$0.061] \\
+$-$ Body-extent loss on the rollouts & 0.719 & 67 & 33 & $-$0.086 [$-$0.128, $-$0.046] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Baselines.} Our harness reproduces the published py123d\_garage score to within 0.002. The organisers' post-training adds route input, which removes most corridor exits but leaves at-fault zeros unchanged: knowing the route does not by itself improve driving. Only closed-loop post-training reduces them, and its margin widens on the 129 turn scenes of the full exam (0.849 against 0.656). Figure~\ref{fig:turn} shows this on 24 nuPlan turns selected by route geometry: the final policy completes 21, py123d\_garage v0.1.0~\cite{garage} one, and Latent TransFuser~\cite{transfuser} and DiffusionDrive~\cite{diffusiondrive} none.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig_turn/fig_turn.pdf}
+\caption{Closed-loop turns on nuPlan: ten of the 14 turns that the final policy completes and all three baselines fail. Each baseline's box and cross mark its first zero-score event; letters give its failure, in legend order.}
+\label{fig:turn}
+\end{figure}
+
+\paragraph{Full exam.} The final policy scores 0.928 on the 431 valid rollouts, with 27 zeros, 22 of them at fault, for a calibrated mean of 0.845 [0.758, 0.930] and a predicted PCS of 2619 [2497, 2788]. With the Harmonizer on, these become 0.911, 0.828 and 2569. The private leaderboard gives a PCS of 2497 [2427, 2568]. The local estimates are optimistic, since the seed and the serving rules were selected on this exam: before the takeover, the selected seed sits 0.010 above the three-seed mean.
+
+\paragraph{Ablation.} Most of the gain in Table~\ref{tab:ablation} comes from training on closed-loop states, which also reduces at-fault zeros threefold. Each later addition falls within the noise of a single read, because 50--70 knife-edge scenes change outcome with the training seed, yet together the steps up to the third sweep are resolved (+0.045 [+0.015, +0.075]). Removal shows that route memory and the body-extent loss are essential, whereas skill retention matters only once self-correction samples are present. Additions follow the order of adoption, so they do not isolate independent effects.
+
+\paragraph{Failure analysis.} Front collisions are the largest loss, followed by offroad events and corridor exits. Camera and bird's-eye review points to two causes. Turns hold 17 of the 27 zeros in 30\% of the scenes, and fail more often when they begin before the route message covers the road. Across our last checkpoints, at intersections with no lead vehicle, the policy almost always starts before the human, and nearly one launch in four ends in an at-fault front collision.
+
+\section{Resources, Runtime and Reproducibility}
+\label{sec:resources}
+We build on the openpilot weights~\cite{openpilot} and train on nuPlan~\cite{nuplan} and the PAI-AV NuRec scenes~\cite{pai_av}, all public resources that we have the right to use; our only private data are our own rollouts. On an NVIDIA RTX 6000D, the final training takes 1 GPU-hour with a 41\,GB memory peak, and the PAI-AV rollouts took about 11 GPU-hours for 12.7\,h of simulated driving. Post-training moves the policy weights only 3.9\% from the shipped model. The policy alone runs on a single RTX 3090 with a median latency of 42\,ms per frame and 1.3\,GiB of GPU memory. Code will be released after the challenge.
+
+% Optional appendix (not counted in the four pages): what did not work, serving-layer ablation.
+
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\end{document}
