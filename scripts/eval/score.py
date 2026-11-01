@@ -58,7 +58,7 @@ def corridor_place(inp, t_ev):
     """Where the ego left the corridor at t_ev: overshoot, route-turn (30 deg of log or ego heading over the stretch from 3 s before to 15 m past), or ''."""
     ego, gt = inp.actor_trajectories["EGO"][0], inp.ego_recorded_ground_truth_trajectory
     t, xy, yaw = np.asarray(ego.timestamps_us, float), np.asarray(ego.positions, float)[:, :2], np.unwrap(np.asarray(ego.yaws, float))
-    gt_t, gt_xy, gt_yaw = np.asarray(gt.timestamps_us, float), np.asarray(gt.positions, float)[:, :2], np.unwrap(np.asarray(gt.yaws, float))
+    gt_xy, gt_yaw = np.asarray(gt.positions, float)[:, :2], np.unwrap(np.asarray(gt.yaws, float))
     keep = np.r_[True, np.hypot(*np.diff(gt_xy, axis=0).T) > 1e-3]
     if keep.sum() < 2:                      # the logged ego never moved
         keep[-1] = True

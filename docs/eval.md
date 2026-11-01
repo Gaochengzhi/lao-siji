@@ -42,6 +42,14 @@ Output in `--out`:
 
 Zeros are classed from the flags of the stored rollout; the heading change is taken from 3 s before the event to 15 m past it. At fault means `offroad`, `AF-front` or `side` with score 0.
 
+Three seeds of the final recipe on the exam, for reference. `failure` and scores agree scene by scene with the tables of the driver submission work, except for labels of scenes the corridor fix lifted to full score, which are `ok` here.
+
+| seed | scenes scored | flat mean | zeros | at-fault zeros |
+|--:|--:|--:|--:|--:|
+| 0 | 432 | 0.9180 | 30 | 24 |
+| 1 | 432 | 0.9293 | 27 | 22 |
+| 2 | 433 | 0.9081 | 34 | 29 |
+
 ## Compare
 
 ```
