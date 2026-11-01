@@ -105,7 +105,7 @@ The chain ends with one read of each final seed. To read any checkpoint:
 ```bash
 $T scripts/eval/read.py --ckpt $LAOSIJI_DATA/runs/final-s1/ckpt-final.pt --name final-s1 > read.json
 $T -m laosiji.cluster run read.json --log-dir read-logs
-$T scripts/eval/compare.py a/scenes.csv b/scenes.csv
+$A scripts/eval/compare.py a/scenes.csv b/scenes.csv
 ```
 
 Outputs: `reads/<name>/score/scenes.csv`, `table.md`.
