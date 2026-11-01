@@ -1,6 +1,5 @@
 # Direct dependencies of envs/train, the trainer and the driver. train.lock is the full hashed closure: scripts/setup/lock.sh.
 torch==2.14.0
-torchvision==0.29.0
 numpy==2.4.6
 scipy==1.17.1
 onnx==1.23.0
@@ -8,3 +7,4 @@ opencv-python-headless==4.11.0.86
 pillow==12.3.0
 grpcio==1.84.0
 protobuf==7.36.2
+pyyaml==6.0.3

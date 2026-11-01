@@ -24,9 +24,9 @@ PY
 }
 train_gpu() {
   "$TRAIN/bin/python" - <<'PY'
-import sys, torch, torchvision, numpy, onnx
+import sys, torch, numpy, onnx
 x = torch.rand(64, 64, device="cuda")
-print(sys.version.split()[0], "torch", torch.__version__, "vision", torchvision.__version__, "numpy", numpy.__version__, "onnx", onnx.__version__,
+print(sys.version.split()[0], "torch", torch.__version__, "numpy", numpy.__version__, "onnx", onnx.__version__,
       "|", torch.cuda.device_count(), "card(s),", torch.cuda.get_device_name(0), f"{(x @ x).sum().item():.0f}")
 PY
 }
