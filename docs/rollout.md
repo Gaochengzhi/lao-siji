@@ -16,14 +16,12 @@ A row's target answers one question: from where the policy actually was, where s
 
 **Horizon.** The merge horizon is the shortest of 2.0, 2.5 and 3.0 s whose lateral acceleration, read from the 8 label points, stays at or under 4 m/s^2. A row whose 3.0 s label breaks that line is dropped.
 
-**Pace.** The label starts at the policy's own served arc lengths, so at first only the shape changes. Each row then falls into one situation, first match:
+**Pace.** The label starts at the policy's own served arc lengths, so at first only the shape changes. Two situations change the rule, first match:
 
-- `YIELD`: a pedestrian or rider near the corridor ahead, a moving vehicle crossing or oncoming into it, or the log stops or crawls ahead for a reason no lead explains. The pace stays as served.
-- `LAUNCH`: under 3 m/s with no lead within 20 m, or the lead moving.
-- `LEAD`: an in-path lead within reach.
-- `FREE`: everything else.
+- yield: a pedestrian or rider near the corridor ahead, a moving vehicle crossing or oncoming into it, or the log stops or crawls ahead for a reason no lead explains. The pace stays as served.
+- launch: under 3 m/s with no lead within 20 m, or the lead moving.
 
-Off `YIELD`, a 0.1 s IDM+ rollout toward a target speed gives a profile. The target is the human's speed ahead, the fastest visible same-direction vehicle, and the curvature limit. The label takes the profile only where it runs ahead of the served plan, so it is never slower than served. It stays under the curvature cap, under the safe gap to in-path leads and, except on `LAUNCH`, under the human's position on the same clock + 8 m. Past the log's end that clock runs on at the human's last speed. A change is reverted where it would break the lateral line, overlap an object the unchanged label does not, or close below the hard gap (1 m + 0.84 s x speed).
+Off yield, a 0.1 s IDM+ rollout toward a target speed gives a profile. The target is the human's speed ahead, the fastest visible same-direction vehicle, and the curvature limit. The label takes the profile only where it runs ahead of the served plan, so it is never slower than served. It stays under the curvature cap, under the safe gap to in-path leads and, except on launch, under the human's position on the same clock + 8 m. Past the log's end that clock runs on at the human's last speed. A change is reverted where it would break the lateral line, overlap an object the unchanged label does not, or close below the hard gap (1 m + 0.84 s x speed).
 
 **Filters.** The composed label drops the row when it overlaps an object the human line at the same stations clears, when it passes an object outside the human's corridor closer than min(the human's clearance, 0.5 m), or when it closes below the hard gap where the served plan does not.
 
@@ -46,10 +44,10 @@ Both tracks read their map through AlpaSim's scene loader, so no nuPlan devkit e
 Run from the repository root with `LAOSIJI_DATA` set. The first three take the AlpaSim environment, the last the training environment.
 
 ```
-$LAOSIJI_DATA/third_party/alpasim/.venv/bin/python -m laosiji.rollout.rows sweep1 --workers 6 --keep-parts
-$LAOSIJI_DATA/third_party/alpasim/.venv/bin/python -m laosiji.rollout.rows nuplan --workers 6 --keep-parts
+$LAOSIJI_DATA/third_party/alpasim/.venv/bin/python -m laosiji.rollout.rows sweep1 --keep-parts
+$LAOSIJI_DATA/third_party/alpasim/.venv/bin/python -m laosiji.rollout.rows nuplan --keep-parts
 $LAOSIJI_DATA/third_party/alpasim/.venv/bin/python -m laosiji.rollout.rows sweep3
 $LAOSIJI_DATA/envs/train/bin/python -m laosiji.rollout.shipped sweep1
 ```
 
-`--workers` defaults to every core the job holds. `--keep-parts` keeps the per-scene files under `sweeps/<sweep>/parts/`. Without it they are removed after the merge. The job fails when more than 1 % of the scenes fail; the rest of the failures are printed and left out.
+The rows job runs one worker per core it holds (its CPU affinity). `--keep-parts` keeps the per-scene files under `sweeps/<sweep>/parts/`. Without it they are removed after the merge. The job fails when more than 1 % of the scenes fail; the rest of the failures are printed and left out.
