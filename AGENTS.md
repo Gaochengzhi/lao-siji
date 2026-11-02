@@ -22,7 +22,7 @@ You need a Linux server with several GPUs of more than 24 GB each: a training ru
 
 ## Rules for long runs
 
-- Every GPU job goes through `python -m laosiji.cluster run jobs.json`. It places jobs by booked memory, follows `after`, resumes on a rerun and writes one log per job. Do not pick cards by hand.
+- Every GPU job goes through `python -m laosiji.cluster run jobs.json`. It places jobs by booked memory, follows `after`, retries a failed or timed-out job once, kills every process a job started when the job ends, resumes on a rerun and writes one log per job. Do not pick cards by hand.
 - Chain stages through `after` and submit the whole chain at once. N independent runs are N jobs.
 - Do not poll a running job in a loop. Block once on its completion flag.
 - Smoke before a full run: `--smoke` first, then all.
@@ -154,4 +154,4 @@ From `t3` on a single step is not separable. Against the three seeds of the subm
 
 Rows of the pools: `nuplan` 17 756, `sweep1` 87 129, `sweep2` 93 302, `sweep3` 23 188, `sweep4` 92 992. Peak disk stayed under 450 GB.
 
-The real chain ran on the server's own scheduler through a bridge that reads the same job list. `laosiji.cluster` itself ran its test jobs and one real simulation + score, on one card; see `docs/cluster.md`.
+The full chain ran at tag `full-build` on the server's own scheduler, through a bridge that read the same job list; it has not been run through `laosiji.cluster`. `laosiji.cluster` itself ran a gate on 2 real cards: real trainings, a simulation on a checkpoint one of them wrote, a failure and retry, a stop and a `kill -9` of the runner, each followed by a resume; see `docs/cluster.md`, section What ran.
