@@ -21,8 +21,8 @@ import numpy as np
 import torch
 
 from .. import paths
-from ..model.graph import OnnxGraph
 from ..model.policy import Policy
+from ..model.vision import Vision
 from . import CAMERA
 from . import frames as F
 from .reference import anchor, eight, reference
@@ -51,44 +51,11 @@ import grpc  # noqa: E402
 from alpasim_grpc.v0 import common_pb2, egodriver_pb2, egodriver_pb2_grpc  # noqa: E402
 
 
-class Vision(OnnxGraph):
-    """The shipped model's vision encoder: the graph up to the hidden tokens, with the ops only that part uses."""
-
-    def op_Identity(self, x, at, ins):
-        return x[0]
-
-    def op_Slice(self, x, at, ins):
-        d, st, en = x[0], self._ints(ins[1], x[1]), self._ints(ins[2], x[2])
-        ax = self._ints(ins[3], x[3]) if len(x) > 3 and x[3] is not None else list(range(len(st)))
-        sp = self._ints(ins[4], x[4]) if len(x) > 4 and x[4] is not None else [1] * len(st)
-        idx = [slice(None)] * d.dim()
-        for s, e, a, p in zip(st, en, ax, sp):
-            n = d.shape[a]
-            idx[a] = slice(max(0, min(n, s + n if s < 0 else s)), max(0, min(n, e + n if e < 0 else e)), p)
-        return d[tuple(idx)]
-
-    def op_ReduceMax(self, x, at, ins):
-        return torch.amax(x[0], dim=self._ints(ins[1], x[1]), keepdim=bool(at.get("keepdims", 1)))
-
-    def op_Sub(self, x, at, ins):
-        a, b = self._bin(x)
-        return a - b
-
-    def op_Div(self, x, at, ins):
-        a, b = self._bin(x)
-        return a / b
-
-    def op_Conv(self, x, at, ins):
-        p = at.get("pads", [0, 0, 0, 0])
-        b = x[2].to(x[0].dtype) if len(x) > 2 else None
-        return torch.nn.functional.conv2d(x[0], x[1].to(x[0].dtype), b, at.get("strides", [1, 1]), p[:2], at.get("dilations", [1, 1]), at.get("group", 1))
-
-
 class Planner:
     """Encoder and policy on the card, one forward at a time."""
 
     def __init__(self, ckpt: str, dev: str = "cuda"):
-        onnx_path = paths.data("models", "driving_model.ort.onnx")
+        onnx_path = paths.model()
         self.dev, self.lock = torch.device(dev), threading.Lock()
         self.policy = Policy(onnx_path)
         self.policy.load_state(ckpt)
@@ -101,8 +68,7 @@ class Planner:
         """Slots (8, 2, 6, 128, 256), fed row (220,) -> tokens (8, 32, 512) or None, plan (33, 15), lead, lead_prob."""
         prev = np.concatenate([np.zeros((1,) + F.FRAME, np.uint8), cur[:-1]])         # the oldest slot's pair starts from a zero image
         with self.lock:
-            pair = torch.cat([torch.from_numpy(prev).to(self.dev), torch.from_numpy(cur).to(self.dev)], 2)
-            H = self.vision.run_batched({"_unsafe_view": pair[:, 0:1], "_unsafe_view_1": pair[:, 1:2]}, ["view_39"])["view_39"].reshape(1, 8, 32, 512)
+            H = self.vision.encode(torch.from_numpy(prev).to(self.dev), torch.from_numpy(cur).to(self.dev)).reshape(1, 8, 32, 512)
             out = self.policy(H, torch.from_numpy(row[None]).to(self.dev), self.traffic).float()[0]
             return H[0].cpu().numpy() if keep_tokens else None, out[PLAN].reshape(33, 15).cpu().numpy(), out[LEAD].cpu().numpy(), out[LEAD_PROB].cpu().numpy()
 

@@ -23,8 +23,8 @@ import torch  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from laosiji import paths  # noqa: E402
+from laosiji.model.vision import Vision  # noqa: E402
 from laosiji.serve import frames as F  # noqa: E402
-from laosiji.serve.driver import Vision  # noqa: E402
 
 SLOT_KEY = np.array([0, 1, 1, 1, 2, 2, 3, 3])             # the key nearest each slot
 CHUNK, ENC_BATCH, IMAGE = 32, 128, (1920, 1080)
@@ -63,16 +63,15 @@ def main():
     ex, q = ProcessPoolExecutor(a.workers), deque()           # the workers fork before the card is touched
     todo = iter(np.arange(n)[i:i + CHUNK] for i in range(0, n, CHUNK))
     q.extend(ex.submit(chunk, r) for _, r in zip(range(2 * a.workers), todo))
-    net = Vision(paths.data("models/driving_model.ort.onnx")).to(dev).eval()
+    net = Vision(paths.model()).to(dev).eval()
     while q:
         rows, cur = q.popleft().result()
         q.extend(ex.submit(chunk, r) for _, r in zip(range(1), todo))
         cur = torch.from_numpy(cur).to(dev).flatten(0, 1)
         prev = cur.roll(1, 0)
         prev[::8] = 0                                         # a row's oldest pair starts from a zero image, as the model's queue does
-        pair = torch.cat([prev, cur], 2)
         with torch.no_grad():
-            H = [net.run_batched({"_unsafe_view": b[:, 0:1], "_unsafe_view_1": b[:, 1:2]}, ["view_39"])["view_39"].reshape(-1, 32, 512).cpu().numpy() for b in pair.split(ENC_BATCH)]
+            H = [net.encode(p, c).cpu().numpy() for p, c in zip(prev.split(ENC_BATCH), cur.split(ENC_BATCH))]
         out[8 * rows[0]:8 * rows[-1] + 8] = np.concatenate(H).astype(np.float16)
     ex.shutdown()
     out.flush()
