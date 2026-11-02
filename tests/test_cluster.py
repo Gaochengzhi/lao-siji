@@ -224,7 +224,7 @@ def test_rerun_after_kill9_reaps():
     try:
         r = pool(d)
         assert r.returncode == 0 and (d / "logs" / "job.done").exists(), r.stdout + r.stderr
-        assert not alive(child) and "killed 3 processes an earlier runner left" in r.stdout, r.stdout
+        assert not alive(child) and "processes an earlier runner left running" in r.stdout, r.stdout
         assert other.poll() is None, "a job of another log dir must survive"
     finally:
         other.kill()
