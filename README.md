@@ -26,11 +26,21 @@ Southeast University, Team Lao Siji
 
 The five leading entries are statistically tied: their intervals overlap and each one's rank interval reaches 1. Final runs are not announced yet, so no final standing is claimed.
 
+A second full build from this code, run end to end through the repository's own job runner (`laosiji.cluster`, 197 of 197 jobs, none failed), then read on the 433-scene exam (Harmonizer off, pinned scorer, three final seeds):
+
+| build | mean scene score | zeros | at-fault |
+|:--|--:|--:|--:|
+| rerun, 2026-11-03 | 0.9072 (0.9076, 0.9120, 0.9019) | 35.3 | 29.7 |
+| first build | 0.9137 (0.9182, 0.9068, 0.9162) | 32.7 | 26.7 |
+| submitted recipe, original checkpoints | 0.9185 | 30.3 | 25.0 |
+
+Paired per scene, rerun minus first build: -0.0066 [-0.0171, +0.0040] on 433 scenes; rerun minus the submitted recipe: -0.0095 [-0.0243, +0.0047] on 431 scenes. Both rebuilds sit slightly below the original checkpoints, inside the intervals, so the score held; equality is not shown. The recipe and serving layer were selected on this exam, which favours the original checkpoints. [AGENTS.md](AGENTS.md#what-was-run) has the details.
+
 ## Idea
 
 Keep the shipped openpilot model and its frozen vision encoder, and post-train only its policy layers plus a small input adapter and route memory, about 5 % of the parameters. Training mixes human logs with the policy's own closed-loop rollouts in AlpaSim, relabeled by a lane-return teacher or constrained by road and agent clearance terms. A rule-based serving layer handles speed and tracking. The report has the details.
 
-This repository is code only: no weights, rollouts or derived data. The whole chain was rebuilt from it on one server; [AGENTS.md](AGENTS.md#what-was-run) says what ran and what was tested only on small slices.
+This repository is code only: no weights, rollouts or derived data. The whole chain was rebuilt from it twice on one server, the second time through its own job runner; [AGENTS.md](AGENTS.md#what-was-run) says what ran and what was tested only on small slices.
 
 ## Requirements
 
@@ -41,7 +51,7 @@ This repository is code only: no weights, rollouts or derived data. The whole ch
 | downloads | 8.07 GB of wheels (3.14 GB training, 4.93 GB AlpaSim) plus a 14.3 GB renderer pull |
 | data | about 3 TB, see [Data](#data) |
 | working disk | about 435 GB on top of the data |
-| compute | 58.65 job-hours for the whole chain, about 10 hours on six cards, measured at tag `full-build`; simulation is since about a third faster |
+| compute | 47.2 job-hours for the whole chain, measured in the second build (10.6 hours of wall clock, 6 cards then 3); the first build took 58.65 job-hours before the serving forward was replayed from a CUDA graph |
 
 Host packages and disk details are in [docs/setup.md](docs/setup.md).
 
