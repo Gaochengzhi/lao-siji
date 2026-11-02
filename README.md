@@ -2,7 +2,7 @@
 
 <img src="https://img.shields.io/badge/AlpaSim_E2E_Closed_Loop_Challenge_2026-Leading_entry,_PAI--AV_track-76b900?style=for-the-badge" alt="Leading entry, PAI-AV track, AlpaSim E2E Closed Loop Challenge 2026">
 
-<h1>Lao Siji</h1>
+<h1>Lao Siji (老司机)</h1>
 
 <h3>Closed-loop post-training of a production end-to-end driving model</h3>
 
