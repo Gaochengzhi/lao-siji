@@ -14,7 +14,6 @@ import torch
 from torch.overrides import TorchFunctionMode
 
 from .. import paths
-from ..model.graph import OnnxGraph
 from ..model.policy import Policy
 from ..model.vision import Vision
 from .frames import FRAME
@@ -25,27 +24,9 @@ SLOTS = 8
 log = logging.getLogger(__name__)
 
 
-def fold_ints(g: OnnxGraph) -> None:
-    """Every small integer value the graph computes from its initializers alone (shapes, axes, slice bounds) goes into the interpreter's table of
-    known integers, so it is never read back from the card: a read-back is a host sync, which a CUDA graph capture forbids."""
-    def initializer(name):
-        try:
-            g._constant(name)
-            return True
-        except AttributeError:
-            return False
-    const = set()
-    for _, ins, outs, _ in g.nodes:                                   # graph order: a node is constant when all its inputs are
-        if all(not i or i in const or (i not in g.producer and initializer(i)) for i in ins):
-            const.update(outs)
-    with torch.no_grad():
-        for name, v in g.run({}, sorted(const)).items():
-            if name not in g.ints and isinstance(v, torch.Tensor) and not v.is_floating_point() and v.dim() <= 1:
-                g.ints[name] = v.reshape(-1).tolist()
-
-
 class HostConstants(TorchFunctionMode):
-    """Tensor.new_tensor of host data, made once and then kept on the card: the copy from the host is a sync, which a CUDA graph capture forbids."""
+    """Tensor.new_tensor of host data (Policy.forward makes its action_t input so), made once and then kept on the card: the copy from the host is a
+    sync, which a CUDA graph capture forbids."""
 
     def __init__(self):
         super().__init__()
@@ -84,8 +65,6 @@ class Planner:
 
     def capture(self):
         """The forward as a CUDA graph with its outputs, or None when replaying it does not give the eager bits."""
-        for g in (self.vision, self.policy.net):
-            fold_ints(g)
         rng = np.random.default_rng(0)
         cur = rng.integers(0, 256, (SLOTS,) + FRAME, dtype=np.uint8)
         row = rng.normal(size=220).astype(np.float32)
