@@ -52,4 +52,4 @@ Frames arrive 0.5 s apart, so a policy slot is a keyframe where it is one, else 
 
 Under `--dump` the driver writes `DIR/sessions/<scene>.npz` at the end of each rollout, from what it actually fed; `docs/layout.md` has the keys. Tokens are stored once per distinct content, and `slots` indexes them. `rollout.asl` stays for every rollout. Without `--dump` it stays for zero-score rollouts only. A session file is about 15 MB on the PAI track (200 decisions, 2.3 tokens per decision) and 4.7 MB on the nuPlan track (18 decisions, 8 tokens per decision).
 
-A list of 29 PAI scenes takes about 18 minutes on one stack.
+A list of 10 PAI scenes takes about 7 minutes on one stack (0.111 h; 0.171 to 0.184 h before the forward was replayed from a CUDA graph), a list of 4 nuPlan scenes about 1.6 minutes.

@@ -152,6 +152,8 @@ From `t3` on a single step is not separable. Against the three seeds of the subm
 | `final`, three seeds | 4.1 | |
 | exam reads, three seeds | 14.2 | 15 jobs each |
 
+These hours were measured at tag `full-build`. The serving forward has since been replayed from a CUDA graph with the same bits: a 10-scene PAI list took 0.111 h against 0.171 and 0.184 h before, so sweeps and exam reads should take less; a whole sweep has not been timed since.
+
 Rows of the pools: `nuplan` 17 756, `sweep1` 87 129, `sweep2` 93 302, `sweep3` 23 188, `sweep4` 92 992. Peak disk stayed under 450 GB.
 
 The full chain ran at tag `full-build` on the server's own scheduler, through a bridge that read the same job list; it has not been run through `laosiji.cluster`. `laosiji.cluster` itself ran a gate on 2 real cards: real trainings, a simulation on a checkpoint one of them wrote, a failure and retry, a stop and a `kill -9` of the runner, each followed by a resume; see `docs/cluster.md`, section What ran.
