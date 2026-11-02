@@ -224,7 +224,7 @@ def test_rerun_after_kill9_reaps():
     try:
         r = pool(d)
         assert r.returncode == 0 and (d / "logs" / "job.done").exists(), r.stdout + r.stderr
-        assert not alive(child), "the rerun must kill what the killed runner left"
+        assert not alive(child) and "killed 3 processes an earlier runner left" in r.stdout, r.stdout
         assert other.poll() is None, "a job of another log dir must survive"
     finally:
         other.kill()
@@ -235,10 +235,10 @@ def test_tag_matches_whole_entries():
     base = TMP / "tags"
     spawn = [subprocess.Popen(["sleep", "300"], env=os.environ | {procs.VAR: tag}) for tag in (f"{base}/a", f"{base}/ab", f"{base}x/a")]
     try:
-        assert procs.kill_job(base, "a") == []
+        assert procs.kill_job(base, "a") == ([spawn[0].pid], [])
         time.sleep(0.2)
         assert [p.poll() is None for p in spawn] == [False, True, True]
-        assert procs.kill_pool(base) == []
+        assert procs.kill_pool(base) == ([spawn[1].pid], [])
         time.sleep(0.2)
         assert [p.poll() is None for p in spawn] == [False, False, True]
     finally:

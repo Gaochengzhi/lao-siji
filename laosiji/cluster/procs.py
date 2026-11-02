@@ -37,9 +37,10 @@ def tagged(needle: bytes) -> list[int]:
     return pids
 
 
-def kill_tagged(needle: bytes) -> list[int]:
+def kill_tagged(needle: bytes) -> tuple[list[int], list[int]]:
     """SIGTERM every tagged process, SIGKILL what is left after the grace. Processes forked meanwhile are caught by the rescans.
-    Returns the pids still alive at the end (stuck in the kernel), normally none."""
+    Returns the pids signalled and the pids still alive at the end (stuck in the kernel), normally none."""
+    found = set()
     for sig, wait in ((signal.SIGTERM, GRACE_S), (signal.SIGKILL, KILL_WAIT_S)):
         end, sent = time.monotonic() + wait, set()
         while pids := tagged(needle):
@@ -52,15 +53,16 @@ def kill_tagged(needle: bytes) -> list[int]:
             if time.monotonic() > end:
                 break
             time.sleep(0.2)
-        else:
-            return []
-    return tagged(needle)
+        found |= sent
+        if not pids:
+            return sorted(found), []
+    return sorted(found), tagged(needle)
 
 
-def kill_job(log_dir: Path, name: str) -> list[int]:
+def kill_job(log_dir: Path, name: str) -> tuple[list[int], list[int]]:
     return kill_tagged(f"\0{VAR}={job_tag(log_dir, name)}\0".encode())
 
 
-def kill_pool(log_dir: Path) -> list[int]:
+def kill_pool(log_dir: Path) -> tuple[list[int], list[int]]:
     """Every process of every job ever started from this log dir."""
     return kill_tagged(f"\0{VAR}={log_dir}/".encode())

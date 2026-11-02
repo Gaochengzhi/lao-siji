@@ -38,8 +38,11 @@ def run(a) -> int:
     jobs = load_jobs(a.jobs)
     check_graph(jobs)
     resume(jobs, log_dir)
-    if left := kill_pool(log_dir):
+    killed, left = kill_pool(log_dir)
+    if left:
         sys.exit(f"processes {left} of an earlier runner survive SIGKILL")
+    if killed:
+        log(f"killed {len(killed)} processes an earlier runner left running")
     cpus, ram_gb = a.cpus or len(os.sched_getaffinity(0)), a.ram_gb or available_ram_gb()
     cards = visible_cards()
     check_fits(jobs, cards, cpus, ram_gb)

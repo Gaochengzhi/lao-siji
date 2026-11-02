@@ -77,8 +77,9 @@ class Pool:
 
     def finish(self, j: Job, rc: int) -> None:
         """A try ended: kill whatever it left running, then record the verdict."""
-        if left := kill_job(self.log_dir, j.name):
-            log(f"{j.name}: processes {left} survive SIGKILL")
+        killed, left = kill_job(self.log_dir, j.name)
+        if killed:
+            log(f"{j.name}: killed {len(killed)} processes it left running" + (f"; {left} survive SIGKILL" if left else ""))
         j.hours += (time.time() - j.t0) / 3600
         verdict = "done" if rc == 0 else "retry" if j.tries < j.max_tries else "failed"
         j.status = "wait" if verdict == "retry" else verdict
@@ -90,8 +91,8 @@ class Pool:
 
     def stop(self, sig, _frame) -> None:
         """SIGTERM or Ctrl-C: kill every job's processes, print the table, exit."""
-        left = kill_pool(self.log_dir)
-        log(f"signal {sig}: killed {len(self.running)} jobs" + (f"; processes {left} survive SIGKILL" if left else ""))
+        killed, left = kill_pool(self.log_dir)
+        log(f"signal {sig}: killed {len(self.running)} jobs, {len(killed)} processes" + (f"; {left} survive SIGKILL" if left else ""))
         self.summary()
         sys.exit(128 + sig)
 
