@@ -150,7 +150,7 @@ Code, scene lists, pins and file manifests. No weights, rollouts or derived data
 
 ## Requirements
 
-- A multi-GPU Linux server. Each training needs a GPU with more than 24 GB of memory: the recipe runs out of memory at 24 GB. One training takes about one card-hour.
+- A multi-GPU Linux server. Each training needs a GPU with more than 50 GB of memory: it peaks at 49.6 GB on its card. One training takes about one card-hour.
 - The two environments download 8.07 GB of wheels (3.14 GB training, 4.93 GB AlpaSim), and the renderer pull is 14.3 GB more. Time depends on your network, so pick a fast package index first.
 - Tested on Ubuntu 22.04, x86_64, NVIDIA driver 595.91.07, gcc-11 and CUDA toolkit 12.8. Host packages and disk needs are in [docs/setup.md](docs/setup.md).
 - The whole chain took 58.65 job-hours, about 10 hours on six cards with data already on disk. Plan for about 435 GB of working disk on top of the data (an estimate made before the run). See [AGENTS.md](AGENTS.md).

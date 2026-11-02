@@ -39,7 +39,7 @@ STAGES = (
 )
 TRACK = dict(nuplan="nuplan", sweep1="pai", sweep2="pai", sweep3="pai", sweep4="pai")
 BOOKINGS = dict(                                    # what each kind of job books on the pool
-    train=dict(gpu_gb=44, cpus=6, ram_gb=64),
+    train=dict(gpu_gb=50, cpus=6, ram_gb=64),       # peak 47.6 GiB allocated, 49.6 GB on the card with the context
     roll_pai=dict(gpu_gb=22, cpus=6, ram_gb=48),
     roll_nuplan=dict(gpu_gb=32, cpus=8, ram_gb=60),
     rows=dict(gpu_gb=0, cpus=32, ram_gb=96),

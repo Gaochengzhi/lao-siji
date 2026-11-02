@@ -4,7 +4,7 @@ From a GPU Linux host and one variable, `LAOSIJI_DATA`, to the training and driv
 
 ## Host
 
-Tested on Ubuntu 22.04, x86_64, NVIDIA driver 595.91.07, gcc-11 11.4.0, CUDA toolkit 12.8. Training needs a card with more than 24 GB.
+Tested on Ubuntu 22.04, x86_64, NVIDIA driver 595.91.07, gcc-11 11.4.0, CUDA toolkit 12.8. Training needs a card with more than 50 GB: it peaks at 49.6 GB.
 
 | needed | why |
 |:--|:--|

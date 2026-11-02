@@ -18,7 +18,7 @@ export PYTHONPATH=$PWD       # every command below runs from the repository root
 | 4 | exam read and score | [docs/eval.md](docs/eval.md) | 4.8 job-hours a read |
 | 5 | driver image | [docs/docker.md](docs/docker.md) | optional |
 
-You need a Linux server with several GPUs of more than 24 GB each: a training runs out of memory at 24 GB. Access: NuRec scenes are gated on Hugging Face (accept the terms, log in); nuPlan data follows its own licence terms. See `docs/data.md`, section Terms.
+You need a Linux server with several GPUs of more than 50 GB each: a training peaks at 49.6 GB on its card and books 50 GB. Access: NuRec scenes are gated on Hugging Face (accept the terms, log in); nuPlan data follows its own licence terms. See `docs/data.md`, section Terms.
 
 ## Rules for long runs
 
