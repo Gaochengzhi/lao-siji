@@ -2,28 +2,20 @@
 
 Parts are laid end to end, navtrain, yaw-rate, pools. Labels and the shipped outputs live on the card. Tokens and lateral
 rasters stay memory-mapped and every batch gathers its rows ahead of the training loop, so concurrent trainings cost the
-files once in RAM.
+files once in RAM. The layout, kinds and shapes are laosiji/store.py's.
 """
 from __future__ import annotations
 
+import os
 from collections import defaultdict, deque, namedtuple
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import torch
 
-from .. import paths
+from .. import store
+from ..store import FAR, HINGE, KINDS, LATERAL_SHAPE, NAVTRAIN, OFFLINE, RELABELED, SLOTS, TOKEN_SHAPE, YAW_RATE, YAWRATE
 from .geometry import FOOTPRINTS, footprint_sdf
-
-SHARDS = 12
-NAVTRAIN = [f"navtrain.{i:02d}" for i in range(SHARDS)]
-YAW_RATE = [f"yawrate.{i:02d}" for i in range(SHARDS)]
-KINDS = ("offline", "yawrate", "hinge", "relabeled")
-OFFLINE, YAWRATE, HINGE, RELABELED = range(4)
-SLOTS = 8
-TOKEN_SHAPE = (32, 512)
-LATERAL_SHAPE = (2, 7, 128, 96)
-NOT_INSIDE = 20.0                                            # lateral raster of a row without one: far outside every region
 
 PoolPart = namedtuple("PoolPart", "name kind start p")
 Batch = namedtuple("Batch", "rows anchor keep_route front lateral")
@@ -56,6 +48,27 @@ class Mapped:
         return buffer.to(self.dev, non_blocking=True)[torch.from_numpy(restore).to(self.dev)]
 
 
+def read_part(name) -> dict:
+    """One part's files -> numpy arrays, its frames and lateral rasters memory-mapped. Runs on a worker thread."""
+    folder = store.folder(name)
+    rows, shipped = np.load(folder / "rows.npz"), np.load(folder / "shipped.npz")
+    n, kind = len(rows["cam_x"]), KINDS.index(str(rows["kind"]))
+    p = dict(name=name, n=n, kind=kind, ego=rows["ego"], fut=rows["fut"], cam_x=rows["cam_x"], lht=rows["lht"],
+             off=rows["off"] if "off" in rows else np.zeros((n, 2), np.float32), shipped=shipped["out"], di=shipped["di"], pi=shipped["pi"],
+             frames=np.load(folder / "tokens.npy", mmap_mode="r").reshape(-1, *TOKEN_SHAPE), slots=store.slots(folder, n))
+    if "road_of" in rows:                                    # a yaw-rate part reads the raster of its navtrain part
+        p |= dict(road_of=str(rows["road_of"]), ix=rows["ix"])
+    else:
+        road = np.load(folder / "road.npz")
+        p |= dict(sdf=road["sdf"], ix=road["ix"], geom=road["geom"])
+    if kind >= HINGE:
+        agents = np.load(folder / "agents.npz")
+        has_lateral = (folder / "lateral.npy").exists()
+        p |= dict(box=agents["box"], valid=agents["valid"], ok=agents["ok"], weight=rows["weight"],
+                  lateral=np.load(folder / "lateral.npy", mmap_mode="r") if has_lateral else None)
+    return p
+
+
 class Store:
     def __init__(self, pools, dev):
         self.dev = dev
@@ -64,44 +77,32 @@ class Store:
         columns, pool_columns, rasters, roads = defaultdict(list), defaultdict(list), [], {}
         n_rows = n_rasters = 0
 
-        for name in NAVTRAIN + YAW_RATE + list(pools):
-            folder = paths.data("stores", name)
-            rows = np.load(folder / "rows.npz")
-            n, kind = len(rows["cam_x"]), KINDS.index(str(rows["kind"]))
-            for key in ("ego", "fut", "cam_x", "lht"):
-                columns[key].append(rows[key])
-            columns["kind"].append(np.full(n, kind, np.int64))
-            columns["off"].append(rows["off"] if "off" in rows else np.zeros((n, 2), np.float32))
-            shipped = np.load(folder / "shipped.npz")
-            columns["shipped"].append(shipped["out"])
-            self.di, self.pi = shipped["di"], shipped["pi"]
+        with ThreadPoolExecutor(min(8, len(os.sched_getaffinity(0)))) as readers:
+            for p in readers.map(read_part, NAVTRAIN + YAW_RATE + tuple(pools)):      # the files are read ahead, the parts joined in order
+                n, kind = p["n"], p["kind"]
+                for key in ("ego", "fut", "cam_x", "lht", "off", "shipped"):
+                    columns[key].append(p[key])
+                columns["kind"].append(np.full(n, kind, np.int64))
+                self.di, self.pi = p["di"], p["pi"]
+                columns["slots"].append(p["slots"].astype(np.int64) + self.tokens.add(p["frames"]))
 
-            frames = np.load(folder / "tokens.npy", mmap_mode="r").reshape(-1, *TOKEN_SHAPE)
-            slots = np.load(folder / "slots.npy") if (folder / "slots.npy").exists() else np.arange(SLOTS * n).reshape(n, SLOTS)
-            columns["slots"].append(slots.astype(np.int64) + self.tokens.add(frames))
+                if "road_of" in p:
+                    first, geom = roads[p["road_of"]]
+                else:
+                    first, geom = roads[p["name"]] = n_rasters, p["geom"]
+                    rasters.append(torch.from_numpy(p["sdf"]).to(dev))
+                    n_rasters += len(rasters[-1])
+                columns["road_ix"].append(np.where(p["ix"] >= 0, p["ix"].astype(np.int64) + first, -1))
+                columns["geom"].append(np.tile(geom.astype(np.float32), (n, 1)))
 
-            if "road_of" in rows:                            # a yaw-rate part reads the raster of its navtrain part
-                ix = rows["ix"]
-                first, geom = roads[str(rows["road_of"])]
-            else:
-                road = np.load(folder / "road.npz")
-                ix, first, geom = road["ix"], n_rasters, road["geom"]
-                roads[name] = first, geom
-                rasters.append(torch.from_numpy(road["sdf"]).to(dev))
-                n_rasters += len(rasters[-1])
-            columns["road_ix"].append(np.where(ix >= 0, ix.astype(np.int64) + first, -1))
-            columns["geom"].append(np.tile(geom.astype(np.float32), (n, 1)))
-
-            if kind >= HINGE:
-                agents = np.load(folder / "agents.npz")
-                for key in ("box", "valid", "ok"):
-                    pool_columns[key].append(agents[key])
-                has_lateral = (folder / "lateral.npy").exists()
-                first_lateral = self.lateral.add(np.load(folder / "lateral.npy", mmap_mode="r")) if has_lateral else 0
-                pool_columns["lateral_ix"].append(first_lateral + np.arange(n) if has_lateral else np.full(n, -1))
-                weight = rows["weight"].astype(np.float64)
-                self.pool_parts.append(PoolPart(name, kind, n_rows, weight / weight.sum()))
-            n_rows += n
+                if kind >= HINGE:
+                    for key in ("box", "valid", "ok"):
+                        pool_columns[key].append(p[key])
+                    lateral = p["lateral"]
+                    pool_columns["lateral_ix"].append(self.lateral.add(lateral) + np.arange(n) if lateral is not None else np.full(n, -1))
+                    weight = p["weight"].astype(np.float64)
+                    self.pool_parts.append(PoolPart(p["name"], kind, n_rows, weight / weight.sum()))
+                n_rows += n
 
         table = {key: np.concatenate(v) for key, v in columns.items()}
         tensor = lambda a: torch.from_numpy(np.ascontiguousarray(a)).to(dev)  # noqa: E731
@@ -110,7 +111,7 @@ class Store:
         self.kind, self.ego, self.cam_x, self.off, self.geom = (tensor(table[k]) for k in ("kind", "ego", "cam_x", "off", "geom"))
         self.has_target = tensor(~np.isnan(table["fut"][:, 0, 0]))
         self.fut = tensor(np.nan_to_num(table["fut"]))
-        self.tc = tensor(np.where(table["lht"][:, None], [[0.0, 1.0]], [[1.0, 0.0]]).astype(np.float32))
+        self.tc = tensor(store.traffic_side(table["lht"]).astype(np.float32))
         self.shipped = tensor(table["shipped"])
         self.shipped_std = self.shipped[self.kind == OFFLINE].std(0).clamp_min(1e-3)
         self.road = torch.cat(rasters)
@@ -134,7 +135,7 @@ class Store:
         lateral = None
         pool_rows = rows[rows >= self.pool_start] - self.pool_start
         if len(pool_rows):
-            lateral = torch.full((len(pool_rows), *LATERAL_SHAPE), NOT_INSIDE, dtype=torch.float16, device=self.dev)
+            lateral = torch.full((len(pool_rows), *LATERAL_SHAPE), FAR, dtype=torch.float16, device=self.dev)       # a row without lateral rasters: far outside every region
             ix = self.lateral_ix[pool_rows]
             if (ix >= 0).any():
                 lateral[torch.from_numpy(ix >= 0).to(self.dev)] = self.lateral.read(ix[ix >= 0])

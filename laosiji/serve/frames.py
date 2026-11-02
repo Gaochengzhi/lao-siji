@@ -16,7 +16,7 @@ import numpy as np
 from PIL import Image
 from scipy.interpolate import CubicHermiteSpline, CubicSpline
 
-from ..common import T_IDXS
+from ..common import SLOT_T, T_IDXS, T_KEY, T_POSES, rot
 
 FRAME = (2, 6, 128, 256)                        # [road, wide] x 4 luma planes + 2 chroma planes
 W, H = 512, 256
@@ -25,17 +25,10 @@ WIDE_K = np.array([[455.0, 0, 256.0], [0, 455.0, 0.5 * (256 + 47.6)], [0, 0, 1]]
 VIEW_FROM_DEVICE = np.array([[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]])
 OPENCV_TO_VEHICLE = np.array([[0.0, 0, 1], [-1, 0, 0], [0, -1, 0]])   # columns: camera x, y, z in vehicle axes
 D_FAR = 60.0                                    # m: rays that miss the road plane hit this sphere
-SLOT_T = np.round(np.arange(-7, 1) * 0.2, 3)    # the 8 policy slots, oldest first
-T_KEY = np.array([-1.5, -1.0, -0.5, 0.0])       # the 4 ego history times
 SLOT_US, KEY_US = np.round(SLOT_T * 1e6).astype(np.int64), np.round(T_KEY * 1e6).astype(np.int64)
 SLOT_TOL_US = 30_000
-T_OUT = np.arange(1, 9) * 0.5                   # the 8 served poses
 POOL = ThreadPoolExecutor(len(SLOT_T))
 cv2.setNumThreads(1)                            # the slot warps are threaded here
-
-
-def rot(a: float) -> np.ndarray:
-    return np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]])
 
 
 def ftheta(p, native):
@@ -141,12 +134,12 @@ def ego_row(P, V, acc, cmd) -> np.ndarray:
 
 
 def to_rear(mu: np.ndarray, cam_xy) -> np.ndarray:
-    """Plan (33, 15) in the camera frame (x forward, y right, yaw clockwise) -> rear-axle x, y (left), yaw at T_OUT (8, 3) float32, through the camera's lever arm."""
+    """Plan (33, 15) in the camera frame (x forward, y right, yaw clockwise) -> rear-axle x, y (left), yaw at T_POSES (8, 3) float32, through the camera's lever arm."""
     p = np.stack([mu[:, 0], -mu[:, 1]], -1).astype(np.float64)
     psi, d = -np.asarray(mu[:, 11], np.float64), np.asarray(cam_xy, np.float64)
     xy = d + p - np.stack([np.cos(psi) * d[0] - np.sin(psi) * d[1], np.sin(psi) * d[0] + np.cos(psi) * d[1]], -1)
     rear = np.concatenate([xy, psi[:, None]], 1)
-    return np.stack([np.interp(T_OUT, T_IDXS, rear[:, k]) for k in range(3)], -1).astype(np.float32)
+    return np.stack([np.interp(T_POSES, T_IDXS, rear[:, k]) for k in range(3)], -1).astype(np.float32)
 
 
 # ---------------------------------------------------------------- slots
@@ -197,9 +190,11 @@ def slots_rendered(frames: dict, t0: int, P, V, cam) -> np.ndarray:
         cur[j] = frames[int(near[j])]
     if not real.all():
         track, ri = EgoTrack(P, V), np.flatnonzero(real)
-        for j in np.flatnonzero(~real):
+
+        def one(j):
             s = ri[np.abs(ri - j).argmin()]
             cur[j] = warp_frame(cur[s], cam, track(SLOT_T[j]), track(SLOT_T[s]))
+        list(POOL.map(one, np.flatnonzero(~real)))                  # each reads a real slot and writes a missing one
     return cur
 
 

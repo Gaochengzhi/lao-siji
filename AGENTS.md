@@ -18,11 +18,11 @@ export PYTHONPATH=$PWD       # every command below runs from the repository root
 | 4 | exam read and score | [docs/eval.md](docs/eval.md) | 4.8 job-hours a read |
 | 5 | driver image | [docs/docker.md](docs/docker.md) | optional |
 
-You need a Linux server with several GPUs of more than 24 GB each: a training runs out of memory at 24 GB. Access: NuRec scenes are gated on Hugging Face (accept the terms, log in); nuPlan data follows its own licence terms. See `docs/data.md`, section Terms.
+You need a Linux server with several GPUs of more than 50 GB each: a training peaks at 49.6 GB on its card and books 50 GB. Access: NuRec scenes are gated on Hugging Face (accept the terms, log in); nuPlan data follows its own licence terms. See `docs/data.md`, section Terms.
 
 ## Rules for long runs
 
-- Every GPU job goes through `python -m laosiji.cluster run jobs.json`. It places jobs by booked memory, follows `after`, resumes on a rerun and writes one log per job. Do not pick cards by hand.
+- Every GPU job goes through `python -m laosiji.cluster run jobs.json`. It places jobs by booked memory, follows `after`, retries a failed or timed-out job once, kills every process a job started when the job ends, resumes on a rerun and writes one log per job. Do not pick cards by hand.
 - Chain stages through `after` and submit the whole chain at once. N independent runs are N jobs.
 - Do not poll a running job in a loop. Block once on its completion flag.
 - Smoke before a full run: `--smoke` first, then all.
@@ -152,6 +152,8 @@ From `t3` on a single step is not separable. Against the three seeds of the subm
 | `final`, three seeds | 4.1 | |
 | exam reads, three seeds | 14.2 | 15 jobs each |
 
+These hours were measured at tag `full-build`. The serving forward has since been replayed from a CUDA graph with the same bits: a 10-scene PAI list took 0.111 h against 0.171 and 0.184 h before, so sweeps and exam reads should take less; a whole sweep has not been timed since.
+
 Rows of the pools: `nuplan` 17 756, `sweep1` 87 129, `sweep2` 93 302, `sweep3` 23 188, `sweep4` 92 992. Peak disk stayed under 450 GB.
 
-The real chain ran on the server's own scheduler through a bridge that reads the same job list. `laosiji.cluster` itself ran its test jobs and one real simulation + score, on one card; see `docs/cluster.md`.
+The full chain ran at tag `full-build` on the server's own scheduler, through a bridge that read the same job list; it has not been run through `laosiji.cluster`. `laosiji.cluster` itself ran a gate on 2 real cards: real trainings, a simulation on a checkpoint one of them wrote, a failure and retry, a stop and a `kill -9` of the runner, each followed by a resume; see `docs/cluster.md`, section What ran.

@@ -18,10 +18,11 @@ for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
     os.environ.setdefault(_v, "1")
 import numpy as np  # noqa: E402
 
-from .. import paths  # noqa: E402
+from .. import paths, store  # noqa: E402
+from ..store import HINGE, KINDS, LATERAL_SHAPE, PLAIN, RELABELED, STRETCHED  # noqa: E402
 from .labels import relabel  # noqa: E402
 from .scene import CORRIDOR_M, actor_boxes, open_scene, overlaps_at_t0, read_rollout, scorer_window  # noqa: E402
-from .surface import CORNERS, PLAIN, STRETCHED, Canvas, LateralRegions, evaluator_raster, footprint_margins, human_stays_clear, label_stays_on, road_map, union_raster  # noqa: E402
+from .surface import BOX, LateralRegions, evaluator_raster, footprint_margins, human_stays_clear, label_stays_on, road_map, union_raster  # noqa: E402
 from .teacher import route_reference  # noqa: E402
 from .track import Track, along_track  # noqa: E402
 
@@ -59,10 +60,10 @@ def pai_rasters(Z, ds, rows, usable):
 
 
 def relabeled(Z, ds, track, scene):
-    o = relabel(Z, route_reference(ds.rig.trajectory, ds.map), track)
-    rows = np.flatnonzero(o["keep"])
-    sdf, ok = pai_rasters(Z, ds, rows, lambda s, i: label_stays_on(s, STRETCHED, o["label"][i]))
-    return rows, o["label"][rows], sdf, ok, np.ones(len(rows), np.float32), STRETCHED, None
+    label, keep = relabel(Z, route_reference(ds.rig.trajectory, ds.map), track)
+    rows = np.flatnonzero(keep)
+    sdf, ok = pai_rasters(Z, ds, rows, lambda s, i: label_stays_on(s, STRETCHED, label[i]))
+    return rows, label[rows], sdf, ok, np.ones(len(rows), np.float32), STRETCHED, None
 
 
 def hinge_pai(Z, ds, track, scene):
@@ -76,7 +77,7 @@ def hinge_nuplan(Z, ds, track, scene):
     rows = np.flatnonzero(keep)
     m = road_map(ds, Z["anchor"][rows, :2]) if len(rows) else None
     sdf = [union_raster(m, Z["anchor"][i]) for i in rows]
-    ok = [footprint_margins(s, PLAIN, np.zeros((9, 3)), CORNERS)[0].min() >= 0 for s in sdf]
+    ok = [footprint_margins(s, PLAIN, np.zeros((9, 3)), BOX)[0].min() >= 0 for s in sdf]
     regions = LateralRegions(ds.map)
     rig = ds.rig.trajectory
     z = np.interp(Z["t0_us"][rows], np.asarray(rig.timestamps_us, np.float64), np.asarray(rig.positions, np.float64)[:, 2])
@@ -84,8 +85,9 @@ def hinge_nuplan(Z, ds, track, scene):
     return rows, None, sdf, ok, np.ones(len(rows), np.float32), PLAIN, lateral
 
 
-RECIPES = dict(nuplan=hinge_nuplan, sweep1=relabeled, sweep2=relabeled, sweep3=hinge_pai, sweep4=relabeled)
-KINDS = dict(nuplan="hinge", sweep1="relabeled", sweep2="relabeled", sweep3="hinge", sweep4="relabeled")
+# sweep -> (row kind, recipe). A recipe returns rows, targets or None, rasters, raster usable, weights (sweep3: road classes, capped at the merge),
+# raster geometry, lateral rasters or None.
+RECIPES = dict(nuplan=(HINGE, hinge_nuplan), sweep1=(RELABELED, relabeled), sweep2=(RELABELED, relabeled), sweep3=(HINGE, hinge_pai), sweep4=(RELABELED, relabeled))
 
 
 def scene_part(job):
@@ -102,31 +104,29 @@ def scene_part(job):
     box, ok, cls = actor_boxes(log["tracks"], log["sizes"], t0, anchor, ds.traffic_objects if sweep == "nuplan" else None)
     t_event, t_end = scorer_window(folder / "metrics.parquet")
     Z = dict(t0_us=t0, v0=d["speed"], anchor=anchor, served=d["served"], veh=log["veh"], box=box, box_ok=ok, box_cls=cls, pre=(t0 < t_event) & (t0 <= t_end), **along_track(track, t0, anchor))
-    rows, fut, sdf, road_ok, weight, geom, lateral = RECIPES[sweep](Z, ds, track, scene)
+    rows, fut, sdf, road_ok, weight, geom, lateral = RECIPES[sweep][1](Z, ds, track, scene)
     n = len(rows)
     frames, slots = np.unique(d["slots"][rows], return_inverse=True)
-    road_ok = np.array(road_ok, bool)
-    ix = np.where(road_ok, np.cumsum(road_ok) - 1, -1).astype("i4")
-    keep = {} if lateral is None else dict(lateral=np.stack(lateral) if n else np.zeros((0, 2, 7, 128, 96), np.float16))
+    keep = {} if lateral is None else dict(lateral=np.stack(lateral) if n else np.zeros((0, *LATERAL_SHAPE), np.float16))
     np.savez(out, session=session_file, rows=rows, frames=frames, slots=slots.reshape(n, 8).astype("i4"), ego=np.c_[d["ego"][rows], d["route"][rows]].astype(np.float32),
              fut=np.full((n, 8, 3), np.nan, np.float32) if fut is None else fut, weight=weight, v0=d["speed"][rows], cam_x=np.full(n, float(d["cam_x"]), np.float32),
              lht=np.full(n, bool(d["lht"])), log=np.full(n, "_".join(scene.split("_")[:2]) if sweep == "nuplan" else scene), box=box[rows], valid=ok[rows], geom=np.array(geom),
-             sdf=np.stack([s for s, o in zip(sdf, road_ok) if o]) if road_ok.any() else np.zeros((0, 128, 96), np.float16), ix=ix, **keep)
+             sdf=store.stack_rasters([s for s, o in zip(sdf, road_ok) if o]), ix=store.raster_index(road_ok), **keep)
     return scene, n
 
 
 def merge(sweep, parts):
     """Part files -> the store of docs/layout.md. Sessions and parts are read one at a time, tokens and lateral rasters go straight to disk."""
-    o = paths.data("stores", sweep)
+    o = store.folder(sweep)
     o.mkdir(parents=True, exist_ok=True)
     join = lambda key: np.concatenate([np.load(p)[key] for p in parts])  # noqa: E731
     rows = {k: join(k) for k in ("log", "ego", "fut", "cam_x", "lht", "weight")}
     n, F = len(rows["log"]), len(join("frames"))
     with np.load(parts[0]) as z:
         geom, has_lateral = z["geom"], "lateral" in z.files
-    tokens = np.lib.format.open_memmap(o / "tokens.tmp.npy", "w+", np.float16, (F, 32, 512))
-    lateral = np.lib.format.open_memmap(o / "lateral.tmp.npy", "w+", np.float16, (n, 2, 7, 128, 96)) if has_lateral else None
-    slots, ix, f0, r0, m0 = np.zeros((n, 8), "i4"), np.zeros(n, "i4"), 0, 0, 0
+    tokens = np.lib.format.open_memmap(o / "tokens.tmp.npy", "w+", np.float16, (F, *store.TOKEN_SHAPE))
+    lateral = np.lib.format.open_memmap(o / "lateral.tmp.npy", "w+", np.float16, (n, *LATERAL_SHAPE)) if has_lateral else None
+    slots, ix, f0, r0, m0 = np.zeros((n, store.SLOTS), "i4"), np.zeros(n, "i4"), 0, 0, 0
     for p in parts:
         with np.load(p) as z:
             k, frames, m = len(z["ix"]), z["frames"], len(z["sdf"])
@@ -142,7 +142,7 @@ def merge(sweep, parts):
     if has_lateral:
         lateral.flush()
         os.replace(o / "lateral.tmp.npy", o / "lateral.npy")
-    np.savez(o / "rows.npz", **rows | dict(weight=weight.astype(np.float32), kind=np.array(KINDS[sweep])))
+    np.savez(o / "rows.npz", **rows | dict(weight=weight.astype(np.float32), kind=np.array(KINDS[RECIPES[sweep][0]])))
     np.savez(o / "road.npz", sdf=join("sdf"), ix=ix, geom=geom)
     np.savez(o / "agents.npz", box=join("box"), valid=join("valid"), ok=np.ones(n, bool))
     print(f"{sweep}: {len(parts)} scenes, {n} rows, {F} frames, {int((ix >= 0).sum())} rows with a road raster", flush=True)
@@ -151,7 +151,7 @@ def merge(sweep, parts):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("sweep", choices=sorted(RECIPES))
-    ap.add_argument("--workers", type=int, default=len(os.sched_getaffinity(0)))
+    ap.add_argument("--workers", type=int, default=len(os.sched_getaffinity(0)), help="processes, default every core this job may use; the job runner does not pin cores, so the chain passes its booking")
     ap.add_argument("--keep-parts", action="store_true", help="keep the per-scene part files under sweeps/<sweep>/parts")
     a = ap.parse_args()
     root = paths.data("sweeps", a.sweep)

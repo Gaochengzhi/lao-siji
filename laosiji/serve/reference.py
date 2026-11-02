@@ -10,6 +10,9 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..common import wrap
+from .geometry import excursion
+
 AMIN, AMAX, JLON = -5.0, 3.0, 10.0              # m/s^2, m/s^2, m/s^3: the reference's change of speed and its jerk
 ALAT, JLAT = 4.0, 10.0                          # m/s^2, m/s^3: lateral bounds
 KMAX, KRATE = 0.2, 0.1                          # 1/m, 1/m/s: curvature at walking pace, curvature rate
@@ -42,7 +45,7 @@ class Path:
             p, yw, d, ds = np.array([[0.0, 0.0], [1.0, 0.0]]), np.zeros(2), np.array([[1.0, 0.0]]), np.array([1.0])
         ch = np.unwrap(np.arctan2(d[:, 1], d[:, 0]))
         mean = np.r_[ch[0], (ch[:-1] + ch[1:]) / 2, ch[-1]]
-        yw = mean + (yw - mean + np.pi) % (2 * np.pi) - np.pi
+        yw = mean + (yw - mean + np.pi) % (2 * np.pi) - np.pi                 # not mean + wrap(): that sums in another order
         hn = np.where(np.abs(yw - mean) <= YAW_TOL, yw, mean)
         hn[0] = 0.0 if abs(mean[0]) <= YAW_TOL else mean[0]
         self.s = np.r_[0.0, np.cumsum(ds)]
@@ -65,9 +68,7 @@ class Path:
             s = sg[j]
             D = np.abs(head(s + W) - head(s - W))
             a, b = pos(s - W), pos(s + W)
-            u = (b - a) / np.maximum(np.hypot(*(b - a).T), 1e-9)[:, None]
-            Q = pos(s[:, None] + np.linspace(-W, W, int(W) + 1)) - a[:, None]
-            dev = np.abs(Q[..., 0] * u[:, None, 1] - Q[..., 1] * u[:, None, 0]).max(1)
+            dev = excursion(a, b, pos(s[:, None] + np.linspace(-W, W, int(W) + 1)))
             m = (D < np.radians(deg)) & (dev <= STEP_DEV)
             kn[j[m]] = np.minimum(kn[j[m]], D[m] / (2 * W))
         return kn
@@ -81,10 +82,23 @@ class Path:
         return x, y, h, k
 
 
-def speeds(poses):
-    """Segment speeds of the 8 plan points at 0.5 s."""
+def steps(poses):
+    """Segment lengths of the plan: the origin, then the 8 poses at 0.5 s."""
     p = np.concatenate([np.zeros((1, 2)), np.asarray(poses, np.float64)[:, :2]])
-    return np.hypot(*np.diff(p, axis=0).T) / 0.5
+    return np.hypot(*np.diff(p, axis=0).T)
+
+
+def speeds(poses):
+    """Segment speeds of the plan."""
+    return steps(poses) / 0.5
+
+
+def back_pass(s, v, dec: float):
+    """Speed limit v on the increasing grid s -> the limit reachable decelerating at dec."""
+    v = np.array(v, np.float64)
+    for j in range(len(v) - 2, -1, -1):
+        v[j] = min(v[j], np.sqrt(v[j + 1] ** 2 + 2 * dec * (s[j + 1] - s[j])))
+    return v
 
 
 def kcap(v):
@@ -98,9 +112,7 @@ def curve_limit(path, v0: float, wz: float):
     if v0 >= STEP_V:
         ka = np.minimum(ka, path.jog_curv(sg, STEP_DEG, float(wz) / max(float(v0), V_MIN)))
     va = np.minimum(np.sqrt(ALAT / np.maximum(ka, 1e-4)), np.where(ka <= KDYN, 1e3, np.interp(ka, (KDYN, KMAX), V_KIN[::-1])))
-    for j in range(len(sg) - 2, -1, -1):
-        va[j] = min(va[j], np.sqrt(va[j + 1] ** 2 - 2 * AMIN * 0.5))
-    return sg, va
+    return sg, back_pass(sg, va, -AMIN)
 
 
 def over_cap(path, sv, v0: float) -> float:
@@ -134,7 +146,7 @@ def roll(path, poses, limit, v0: float, a0: float, tracked: bool):
         if tracked:
             px, py, ph, pk = path.at(s)
             ey = -np.sin(ph) * (x - px) + np.cos(ph) * (y - py)
-            eh = (th - ph + np.pi) % (2 * np.pi) - np.pi
+            eh = wrap(th - ph)
             lam = 1.0 / max(TAU_LAT * v, D_MIN)
             kd = pk - lam * lam * ey - 2 * ZETA * lam * eh
             vv = max(v, V_MIN, v0 - V_DROP * t)
@@ -174,8 +186,9 @@ def eight(ref) -> np.ndarray:
 
 
 def anchor(xy_yaw, quat):
-    """The pose the reference is placed at: on a tilted pose the planar yaw 2 atan2(qz, qw), the controller's own, instead of the full-quaternion yaw,
-    which there is 0.8-3 rad off the controller's state."""
-    if np.hypot(quat.x, quat.y) <= TILT:
+    """The pose the reference is placed at, quat = (w, x, y, z) of the rig: on a tilted pose the planar yaw 2 atan2(qz, qw), the controller's own,
+    instead of the full-quaternion yaw, which there is 0.8-3 rad off the controller's state."""
+    w, x, y, z = quat
+    if np.hypot(x, y) <= TILT:
         return xy_yaw
-    return np.array([xy_yaw[0], xy_yaw[1], 2.0 * float(np.arctan2(quat.z, quat.w))])
+    return np.array([xy_yaw[0], xy_yaw[1], 2.0 * float(np.arctan2(z, w))])

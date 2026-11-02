@@ -10,7 +10,7 @@ from __future__ import annotations
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
 
-from ..common import wrap
+from ..common import arc_length, shift_left, to_frame, wrap
 
 STEP_M, SMOOTH_M, OFFSET_SMOOTH_M, OFFSET_CLIP_M = 0.25, 3.0, 10.0, 0.5
 ROUTE_START_OFFSET_M = 40.0                  # the rollouts' route_start_offset_m
@@ -26,7 +26,7 @@ class Reference:
     def __init__(self, xy):
         xy = np.asarray(xy, np.float64)[:, :2]
         xy = xy[np.r_[True, np.hypot(*np.diff(xy, axis=0).T) > 1e-6]]
-        s = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
+        s = arc_length(xy)
         self.s = np.arange(0.0, s[-1] + 1e-9, STEP_M)
         sg = SMOOTH_M / STEP_M
         self.x = gaussian_filter1d(np.interp(self.s, s, xy[:, 0]), sg, mode="nearest")
@@ -50,7 +50,18 @@ class Reference:
         return float(s0), float(c * dy - sn * dx), float(wrap(pose[2] - np.interp(s0, self.s, self.th)))
 
 
+def fade(t):
+    """The quintic from 1 at t = 0 to 0 at t = 1 with zero slope and curvature at both ends."""
+    return 1 - 10 * t ** 3 + 15 * t ** 4 - 6 * t ** 5
+
+
+def merge_length(horizon, v0) -> float:
+    """The distance over which a label closes its offset: horizon x speed, clipped to MERGE_LEN_M."""
+    return float(np.clip(horizon * v0, *MERGE_LEN_M))
+
+
 def _smoothstep(t):
+    """1 - fade(t) on the clipped t, written as the route blend always was (not bit-equal to 1 - fade)."""
     t = np.clip(t, 0.0, 1.0)
     return t ** 3 * (10 - 15 * t + 6 * t * t)
 
@@ -83,7 +94,7 @@ def _lane_line(rig, vmap):
     best = gen._determine_best_lane_sequence(ids)
     centre = {i: np.asarray(vmap.get_road_lane(i).center.points, np.float64)[:, :2] for i in set(best)}
     W = np.array([np.asarray(vmap.get_road_lane(best[i]).center.project_onto(P[i].reshape(1, 3)))[0, :2] for i in range(len(P))])
-    sP = np.r_[0, np.cumsum(np.hypot(*np.diff(P[:, :2], axis=0).T))]
+    sP = arc_length(P[:, :2])
     tsec = ts * 1e-6 if len(ts) == len(P) else np.arange(len(P)) * 0.1
     v = np.gradient(sP, tsec)
     blended = W.copy()
@@ -113,7 +124,7 @@ def route_reference(rig, vmap) -> Reference:
         inside = (ref.s >= s_[0]) & (ref.s <= s_[-1])
         b = np.where(inside, np.interp(ref.s, s_, d_), 0.0)
         b = np.clip(gaussian_filter1d(b, OFFSET_SMOOTH_M / STEP_M, mode="nearest"), -OFFSET_CLIP_M, OFFSET_CLIP_M)
-    return Reference(np.c_[ref.x - b * np.sin(ref.th), ref.y + b * np.cos(ref.th)])
+    return Reference(np.stack(shift_left(ref.x, ref.y, ref.th, b), -1))
 
 
 def lane_return_path(ref: Reference, pose, v0, reach, horizon):
@@ -124,11 +135,11 @@ def lane_return_path(ref: Reference, pose, v0, reach, horizon):
     s0, d0, psi0 = pr
     if abs(d0) > MAX_OFFSET_M or abs(psi0) > MAX_HEADING:
         return None
-    L = float(np.clip(horizon * v0, *MERGE_LEN_M))
+    L = merge_length(horizon, v0)
     m0 = np.tan(psi0) * (1 - float(np.interp(s0, ref.s, ref.kap)) * d0)
     u = np.arange(0.0, max(reach, L) + 12.0, STEP_M)
     tau = np.clip(u / L, 0, 1)
-    d = d0 * (1 - 10 * tau ** 3 + 15 * tau ** 4 - 6 * tau ** 5) + m0 * L * (tau - 6 * tau ** 3 + 8 * tau ** 4 - 3 * tau ** 5)
+    d = d0 * fade(tau) + m0 * L * (tau - 6 * tau ** 3 + 8 * tau ** 4 - 3 * tau ** 5)
     su = s0 + u
     past = su > ref.s[-1]
     xr, yr, tr = ref.at(np.minimum(su, ref.s[-1]))
@@ -136,17 +147,15 @@ def lane_return_path(ref: Reference, pose, v0, reach, horizon):
         e = su[past] - ref.s[-1]
         xr[past] += e * np.cos(ref.th[-1])
         yr[past] += e * np.sin(ref.th[-1])
-    X, Y = xr - d * np.sin(tr), yr + d * np.cos(tr)
-    return np.r_[0, np.cumsum(np.hypot(np.diff(X), np.diff(Y)))], X, Y, np.unwrap(np.arctan2(np.gradient(Y), np.gradient(X)))
+    X, Y = shift_left(xr, yr, tr, d)
+    return arc_length(np.stack([X, Y], -1)), X, Y, np.unwrap(np.arctan2(np.gradient(Y), np.gradient(X)))
 
 
 def place(path, arcs, anchor):
     """The path at arc lengths (8,) -> poses (8, 3) in the row frame at the anchor."""
     arc, X, Y, TH = path
     px, py, ph = np.interp(arcs, arc, X), np.interp(arcs, arc, Y), np.interp(arcs, arc, TH)
-    c, s = np.cos(anchor[2]), np.sin(anchor[2])
-    dx, dy = px - anchor[0], py - anchor[1]
-    return np.stack([c * dx + s * dy, -s * dx + c * dy, wrap(ph - anchor[2])], -1)
+    return np.stack([*to_frame(anchor, px, py), wrap(ph - anchor[2])], -1)
 
 
 def lateral_read(poses):

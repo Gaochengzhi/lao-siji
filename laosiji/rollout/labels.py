@@ -70,11 +70,10 @@ def adaptive_lateral(ref, A, v0, arcs):
 
 
 def relabel(Z, ref, track):
-    """Every row -> label (n, 8, 3) float32, horizon, situation, flags. A row is usable where keep: fed speed, pre-event, a label under the lateral line, the
-    object-clearance filter and the gap filter."""
+    """Every row -> (label (n, 8, 3) float32, NaN without one; keep (n,) bool). A row is kept with a label: fed speed, pre-event, a label under the lateral
+    line, the object-clearance filter and the gap filter."""
     n = len(Z["v0"])
-    out = dict(label=np.full((n, 8, 3), np.nan, np.float32), horizon=np.full(n, np.nan, np.float32), situation=np.full(n, "", "U6"), drawable=np.zeros(n, bool),
-               clear=np.zeros(n, bool), gap=np.zeros(n, bool), changed=np.zeros(n, bool))
+    label, keep = np.full((n, 8, 3), np.nan, np.float32), np.zeros(n, bool)
     for i in np.flatnonzero(Z["pre"] & (Z["v0"] >= V_MIN)):
         A, v0 = Z["anchor"][i].astype(np.float64), float(Z["v0"][i])
         served = Z["served"][i]
@@ -83,10 +82,7 @@ def relabel(Z, ref, track):
         if lateral is None:
             continue
         row = {k: Z[k][i] for k in ("anchor", "v0", "s_ego", "t0_us", "path_h", "path_v", "box", "box_ok", "box_cls")} | dict(anchor=A, veh=Z["veh"])
-        label, situation = pace_label(ref, row, track, h, arcs, lateral)
-        out["drawable"][i], out["horizon"][i], out["situation"][i], out["label"][i] = True, h, situation, label
-        out["changed"][i] = label is not lateral
-        out["clear"][i] = breaks_clearance(label, Z["box"][i], Z["box_ok"][i], Z["veh"], Z["path"][i], Z["path_h"][i], Z["path_ok"][i], v0)
-        out["gap"][i] = closes_on_lead(label, served, Z, i)
-    out["keep"] = out["drawable"] & ~out["clear"] & ~out["gap"]
-    return out
+        label[i] = poses = pace_label(ref, row, track, h, arcs, lateral)
+        keep[i] = not (breaks_clearance(poses, Z["box"][i], Z["box_ok"][i], Z["veh"], Z["path"][i], Z["path_h"][i], Z["path_ok"][i], v0)
+                       or closes_on_lead(poses, served, Z, i))
+    return label, keep

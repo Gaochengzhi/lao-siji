@@ -150,10 +150,10 @@ Code, scene lists, pins and file manifests. No weights, rollouts or derived data
 
 ## Requirements
 
-- A multi-GPU Linux server. Each training needs a GPU with more than 24 GB of memory: the recipe runs out of memory at 24 GB. One training takes about one card-hour.
+- A multi-GPU Linux server. Each training needs a GPU with more than 50 GB of memory: it peaks at 49.6 GB on its card. One training takes about one card-hour.
 - The two environments download 8.07 GB of wheels (3.14 GB training, 4.93 GB AlpaSim), and the renderer pull is 14.3 GB more. Time depends on your network, so pick a fast package index first.
 - Tested on Ubuntu 22.04, x86_64, NVIDIA driver 595.91.07, gcc-11 and CUDA toolkit 12.8. Host packages and disk needs are in [docs/setup.md](docs/setup.md).
-- The whole chain took 58.65 job-hours, about 10 hours on six cards with data already on disk. Plan for about 435 GB of working disk on top of the data (an estimate made before the run). See [AGENTS.md](AGENTS.md).
+- The whole chain took 58.65 job-hours, about 10 hours on six cards with data already on disk. That was at tag `full-build`; PAI simulation, most of those hours, is since about a third faster with the same outputs, not yet timed over a whole chain. Plan for about 435 GB of working disk on top of the data (an estimate made before the run). See [AGENTS.md](AGENTS.md).
 
 ## Data
 
@@ -216,8 +216,10 @@ laosiji/
   model/     shipped graph, input adapter, route branch, policy
   train/     training loop, losses, row stores
   rollout/   teacher, pace labels, label filters, rasters, row stores from rollouts
-  serve/     AlpaSim driver, route memory, speed layer, reference, simulation run
-  cluster/   multi-GPU job runner: placement, dependencies, resume
+  serve/     AlpaSim driver: gRPC plumbing, sessions, planner, route memory, hold and takeover, speed layer, lead MPC, reference, simulation run
+  cluster/   multi-GPU job runner: job definition, dependency graph, placement, resume, process cleanup
+  store.py   the row store's names, kinds, shapes and raster geometries, for every writer and reader
+  chain.py   the chain as a stage table
 configs/     the training recipe
 scripts/
   setup/     environments, pinned third-party sources, checks
@@ -227,7 +229,7 @@ manifests/   scene lists, pins, expected file sizes
 docker/      driver image
 report/      technical report source and figures
 docs/        setup, layout, rollout, serving, exam, job runner
-tests/       recipe checks
+tests/       recipe and job runner checks
 assets/      figures and the report PDF for this page
 ```
 

@@ -3,8 +3,11 @@
 A plan is 8 rear-axle poses (left +) at 0.5 .. 4 s. With the origin it is interpolated to 41 steps and a nuPlan Pacifica
 is placed on every step.
 
-Rasters hold signed distance in a row's frame at t0, cells (128, 96) along x and y. A row may be fed in a perturbed frame
+Rasters hold signed distance in a row's frame at t0, cells (NH, NW) along x and y. A row may be fed in a perturbed frame
 (the yaw-rate rows): off = (dy, dpsi) of its t0 pose in the raster's frame, and the plan is mapped back before sampling.
+The rollouts read the same rasters in numpy (rollout/surface.footprint_margins, another environment): both take the time
+grids and footprint points from laosiji/common.py and the canvas from laosiji/store.py, and read cell centres
+bilinearly with border padding, FAR off the canvas.
 
 Objects: the signed distance of two boxes is the smaller of the corner-to-box distances, both ways round.
 """
@@ -14,21 +17,19 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from ..common import FRONT, HALF_W, MID, REAR
+from ..common import CORNERS, FRONT, HALF_W, REAR, SIDE_MIDPOINTS, T_DENSE, T_PLAN
+from ..store import FAR, LATERAL_BINS_DEG, NH, NW, PLAIN
 
-CORNERS = [[FRONT, HALF_W], [FRONT, -HALF_W], [REAR, HALF_W], [REAR, -HALF_W]]
-MIDPOINTS = [[FRONT, 0.0], [REAR, 0.0], [MID, HALF_W], [MID, -HALF_W]]   # a box side over a convex road corner reads negative too
-FOOTPRINTS = torch.tensor([CORNERS + CORNERS, CORNERS + MIDPOINTS])          # [4 corners, repeated | 8 points] (2, 8, 2)
-OUTSIDE = 20.0                                               # m, a footprint point outside the raster's canvas
+FOOTPRINTS = torch.tensor([CORNERS + CORNERS, CORNERS + SIDE_MIDPOINTS])     # [4 corners, repeated | 8 points] (2, 8, 2)
 LATERAL_REACH = 3.0                                          # objects further to the side do not count, unless overlapping
-BIN_DEG = 30.0                                               # heading bins of the lateral rasters, -90 .. +90 deg
+BIN_DEG = float(LATERAL_BINS_DEG[1] - LATERAL_BINS_DEG[0])
 
 
 def _interpolation() -> torch.Tensor:
-    """(41, 9): linear interpolation of [origin, 8 poses] onto the 0.1 s grid."""
-    t = np.r_[0.0, 0.5 * np.arange(1, 9)]
-    M = np.zeros((41, 9), np.float32)
-    for k, tt in enumerate(0.1 * np.arange(41)):
+    """(41, 9): linear interpolation of T_PLAN [origin, 8 poses] onto T_DENSE."""
+    t = T_PLAN
+    M = np.zeros((len(T_DENSE), len(t)), np.float32)
+    for k, tt in enumerate(T_DENSE):
         j = min(np.searchsorted(t, tt, side="right") - 1, 7)
         f = (tt - t[j]) / (t[j + 1] - t[j])
         M[k, j], M[k, j + 1] = 1 - f, f
@@ -57,14 +58,17 @@ def shape_only(x, y, yaw):
     return xd + nx * s, yd + ny * s
 
 
+def canvas_grid(xy, x0, y0, cell_x, cell_y):
+    """Points (..., 2) on a canvas of NH x NW cells -> grid_sample coordinates gx, gy (...), -1 .. 1 from edge to edge."""
+    return (xy[..., 0] - x0) / (cell_x * (NH / 2)) - 1.0, (xy[..., 1] - y0) / (cell_y * (NW / 2)) - 1.0
+
+
 def sample_sdf(raster, xy, geom):
-    """raster (B, 128, 96), xy (B, P, 2), geom (B, 4) x0, y0, cell x, cell y -> (B, P) bilinear reads, OUTSIDE off the canvas."""
-    x0, y0, cell_x, cell_y = geom[:, :, None].unbind(1)
-    gx = (xy[..., 0] - x0) / (cell_x * 64) - 1.0
-    gy = (xy[..., 1] - y0) / (cell_y * 48) - 1.0
+    """raster (B, NH, NW), xy (B, P, 2), geom (B, 4) x0, y0, cell x, cell y -> (B, P) bilinear reads, FAR off the canvas."""
+    gx, gy = canvas_grid(xy, *geom[:, :, None].unbind(1))
     grid = torch.stack([gy, gx], -1)[:, :, None]
     v = F.grid_sample(raster[:, None].float(), grid, mode="bilinear", padding_mode="border", align_corners=False)[:, 0, :, 0]
-    return v.masked_fill((gx.abs() > 1) | (gy.abs() > 1), OUTSIDE)
+    return v.masked_fill((gx.abs() > 1) | (gy.abs() > 1), FAR)
 
 
 def footprint_sdf(x, y, yaw, off, points, raster, geom):
@@ -134,10 +138,11 @@ def side_hinge(d, box, valid, buffer):
 
 
 def region_depth(raster, d):
-    """raster (B, 7, 128, 96) signed distance, + outside, per heading bin; d (B, 41, 3) -> (B,) mean over steps 1 .. 40 of
-    how deep the rear axle is inside the region, each step read at the bin of its own heading."""
+    """raster (B, 7, NH, NW) signed distance on the plain canvas, + outside, per heading bin; d (B, 41, 3) -> (B,) mean over
+    steps 1 .. 40 of how deep the rear axle is inside the region, each step read at the bin of its own heading."""
     xy, heading = d[:, 1:, :2], d[:, 1:, 2].detach()
     bin_ = torch.round(torch.rad2deg(heading).clamp(-90.0, 90.0) / BIN_DEG).long() + raster.shape[1] // 2
-    grid = torch.stack([(xy[..., 1] + 24.0) / 24.0 - 1.0, (xy[..., 0] + 8.0) / 32.0 - 1.0], -1)[:, :, None]
+    gx, gy = canvas_grid(xy, *PLAIN)
+    grid = torch.stack([gy, gx], -1)[:, :, None]
     v = F.grid_sample(raster.float(), grid, mode="bilinear", padding_mode="border", align_corners=False)[..., 0]
     return torch.relu(-v.gather(1, bin_[:, None]).squeeze(1)).mean(1)

@@ -5,10 +5,10 @@ import asyncio
 
 import numpy as np
 
-from .track import to_row_frame
+from ..common import from_frame
+from .track import T_US, to_row_frame
 
 NEVER = np.iinfo(np.int64).max
-BOX_TIMES_US = (np.arange(9) * 500_000).astype(np.int64)
 K_BOXES = 32
 CORRIDOR_M = 4.0                             # the scorer's max_dist_to_gt_trajectory
 VEHICLE_LABELS = ("automobile", "heavy_truck", "trailer", "bus", "train_or_tram_car", "other_vehicle")
@@ -108,7 +108,7 @@ def actor_boxes(tracks, sizes, t0, anchor, logged=None):
         return box, ok, cls
     dims = np.array([sizes.get(k, (0.0, 0.0, ""))[:2] for k in ids], np.float32)
     code = np.array([CLASS_OF.get(sizes.get(k, (0, 0, ""))[2], 1) for k in ids], np.int8)
-    tq = np.asarray(t0, np.int64)[:, None] + BOX_TIMES_US
+    tq = np.asarray(t0, np.int64)[:, None] + T_US
     f = np.interp(tq, tg, np.arange(len(tg), dtype=np.float64))
     i0 = np.clip(np.floor(f).astype(np.int64), 0, len(tg) - 2)
     w = (f - i0)[None, ..., None]
@@ -138,6 +138,5 @@ def overlaps_at_t0(box, ok, veh):
     if not len(b):
         return False
     lx, ly = np.array([1, 1, -1, -1.0]) * b[:, 3:4] / 2, np.array([1, -1, -1, 1.0]) * b[:, 4:5] / 2
-    c, s = np.cos(b[:, 2:3]), np.sin(b[:, 2:3])
-    others = shapely.polygons(np.stack([b[:, :1] + lx * c - ly * s, b[:, 1:2] + lx * s + ly * c], -1))
+    others = shapely.polygons(np.stack(from_frame(b.T[:3, :, None], lx, ly), -1))
     return bool(shapely.intersects(shapely.box(off - L / 2, -W / 2, off + L / 2, W / 2), others).any())

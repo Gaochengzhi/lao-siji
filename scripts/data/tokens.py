@@ -22,9 +22,10 @@ import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from laosiji import paths  # noqa: E402
+from laosiji import paths, store  # noqa: E402
+from laosiji.common import SLOT_T, T_KEY, rot  # noqa: E402
+from laosiji.model.vision import Vision  # noqa: E402
 from laosiji.serve import frames as F  # noqa: E402
-from laosiji.serve.driver import Vision  # noqa: E402
 
 SLOT_KEY = np.array([0, 1, 1, 1, 2, 2, 3, 3])             # the key nearest each slot
 CHUNK, ENC_BATCH, IMAGE = 32, 128, (1920, 1080)
@@ -38,10 +39,10 @@ def slots(paths4, R, K, D, pose, vel, cam, ys, ps):
         lens = SimpleNamespace(focal_length_x=K[0, 0], focal_length_y=K[1, 1], principal_point_x=K[0, 2], principal_point_y=K[1, 2], radial_coeffs=D[[0, 1, 4]], tangential_coeffs=D[2:4])
         _cams[key] = F.ModelFrames(F.pinhole(lens), R, IMAGE)
     keys = [_cams[key](F.decode(p.read_bytes())) for p in paths4]
-    track, out = F.EgoTrack(pose, vel), np.empty((8,) + F.FRAME, np.uint8)
-    for j, t in enumerate(F.SLOT_T):
+    track, out = F.EgoTrack(pose, vel), np.empty((store.SLOTS,) + F.FRAME, np.uint8)
+    for j, t in enumerate(SLOT_T):
         p, s = track(t), SLOT_KEY[j]
-        out[j] = F.warp_frame(keys[s], cam, np.r_[p[:2] + F.rot(p[2]) @ np.array([0.0, ys[j]]), p[2] + ps[j]], track(F.T_KEY[s]))
+        out[j] = F.warp_frame(keys[s], cam, np.r_[p[:2] + rot(p[2]) @ np.array([0.0, ys[j]]), p[2] + ps[j]], track(T_KEY[s]))
     return out
 
 
@@ -56,23 +57,22 @@ def main():
     ap.add_argument("part")
     ap.add_argument("--workers", type=int, default=len(os.sched_getaffinity(0)))
     a = ap.parse_args()
-    d, dev = paths.data("stores", a.part), torch.device("cuda")
+    d, dev = store.folder(a.part), torch.device("cuda")
     _render = dict(np.load(d / "render.npz"))
     n = len(_render["token"])
-    out = np.lib.format.open_memmap(d / "tokens.part.npy", "w+", np.float16, (8 * n, 32, 512))
+    out = np.lib.format.open_memmap(d / "tokens.part.npy", "w+", np.float16, (store.SLOTS * n, *store.TOKEN_SHAPE))
     ex, q = ProcessPoolExecutor(a.workers), deque()           # the workers fork before the card is touched
     todo = iter(np.arange(n)[i:i + CHUNK] for i in range(0, n, CHUNK))
     q.extend(ex.submit(chunk, r) for _, r in zip(range(2 * a.workers), todo))
-    net = Vision(paths.data("models/driving_model.ort.onnx")).to(dev).eval()
+    net = Vision(paths.model()).to(dev).eval()
     while q:
         rows, cur = q.popleft().result()
         q.extend(ex.submit(chunk, r) for _, r in zip(range(1), todo))
         cur = torch.from_numpy(cur).to(dev).flatten(0, 1)
         prev = cur.roll(1, 0)
         prev[::8] = 0                                         # a row's oldest pair starts from a zero image, as the model's queue does
-        pair = torch.cat([prev, cur], 2)
         with torch.no_grad():
-            H = [net.run_batched({"_unsafe_view": b[:, 0:1], "_unsafe_view_1": b[:, 1:2]}, ["view_39"])["view_39"].reshape(-1, 32, 512).cpu().numpy() for b in pair.split(ENC_BATCH)]
+            H = [net.encode(p, c).cpu().numpy() for p, c in zip(prev.split(ENC_BATCH), cur.split(ENC_BATCH))]
         out[8 * rows[0]:8 * rows[-1] + 8] = np.concatenate(H).astype(np.float16)
     ex.shutdown()
     out.flush()

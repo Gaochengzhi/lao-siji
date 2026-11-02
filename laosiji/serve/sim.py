@@ -115,28 +115,31 @@ class Services:
                 time.sleep(0.2)
 
 
+def mounts(*services: dict) -> dict:
+    """Container path -> host path of the services' volumes."""
+    return {cont: host for svc in services for host, cont in (v.rsplit(":", 1) for v in svc.get("volumes", []))}
+
+
+def to_host(text: str, mounts: dict) -> str:
+    """Container paths in text replaced by their host paths, the longest first."""
+    for cont in sorted(mounts, key=len, reverse=True):
+        text = text.replace(cont, mounts[cont])
+    return text
+
+
 def host_command(svc: dict, src: Path, renderer_root: Path, out: Path) -> str:
     """The compose command with container paths replaced by the host paths of its volumes, the renderer unpacked, its Harmonizer off, the checkout's venv instead of uv."""
     cmd = svc["command"][-1].replace("umask 0000\n", "", 1).replace("$$", "$")
     cmd = cmd.replace("uv run ", f"{src}/.venv/bin/").replace(" --enable-harmonizer", "").replace("/app/", f"{renderer_root}/app/")
-    cmd = cmd.replace("/tmp/nre-cache-dir", str(out / "nre-cache"))
-    mounts = dict(reversed(v.rsplit(":", 1)) for v in svc.get("volumes", []))
-    for cont in sorted(mounts, key=len, reverse=True):
-        cmd = cmd.replace(cont, mounts[cont])
-    return cmd
+    return to_host(cmd.replace("/tmp/nre-cache-dir", str(out / "nre-cache")), mounts(svc))
 
 
 def rewrite_configs(services: dict, out: Path) -> None:
     """The generated configs name container paths too (the runtime's data dir)."""
-    mounts = {}
-    for svc in services.values():
-        mounts.update(dict(reversed(v.rsplit(":", 1)) for v in svc.get("volumes", [])))
+    m = mounts(*services.values())
     for f in out.glob("*.yaml"):
         if f.name != "docker-compose.yaml":
-            txt = f.read_text()
-            for cont in sorted(mounts, key=len, reverse=True):
-                txt = txt.replace(cont, mounts[cont])
-            f.write_text(txt)
+            f.write_text(to_host(f.read_text(), m))
 
 
 def run(a, src: Path, scenes: list[str]) -> int:

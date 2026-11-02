@@ -35,19 +35,18 @@ for v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
 import numpy as np  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from laosiji import paths  # noqa: E402
-from laosiji.common import wrap  # noqa: E402
-from laosiji.rollout.surface import PLAIN, Canvas  # noqa: E402
+from laosiji import paths, store  # noqa: E402
+from laosiji.common import SLOT_T, T_KEY, to_frame, wrap  # noqa: E402
+from laosiji.rollout.surface import Canvas  # noqa: E402
+from laosiji.store import KINDS, NAVTRAIN, OFFLINE, PLAIN, SHARDS, YAW_RATE, YAWRATE  # noqa: E402
 from laosiji.serve.frames import ego_row  # noqa: E402
 from laosiji.serve.route import finite, in_rig, merge, to_local, window  # noqa: E402
 
-PARTS, FIRST_DECISIONS = 12, 18
+FIRST_DECISIONS = 18
 LHT = {"sg-one-north"}                                    # left-hand traffic
 CITY = {"us-nv-las-vegas-strip": "las_vegas", "us-ma-boston": "boston", "us-pa-pittsburgh-hazelwood": "pittsburgh", "sg-one-north": "singapore"}
 SLOW = 0.5                                                # m/s: below it the velocity comes from the field
-KEY_T = np.array([-1.5, -1.0, -0.5, 0.0])
-SLOT_T = np.round(np.arange(-7, 1) * 0.2, 3)              # the 8 policy slots
-ALL_T = np.round(np.union1d(KEY_T, SLOT_T), 3)
+ALL_T = np.round(np.union1d(T_KEY, SLOT_T), 3)            # the 4 ego history keys and the 8 policy slots
 SIG, AMAX, P_RECENT, DY_RECENT, DY_WALK, YMAX, VMIN = np.radians(1.0), np.radians(2.5), 0.4, 0.3, 1.0, 2.0, 3.0
 TRACK, ROUTE_START = 20, 40.0                             # frames of the log track, AlpaSim's route_start_offset_m
 CANVAS = Canvas(PLAIN)
@@ -64,26 +63,21 @@ def heading(q):
 
 def relative(g, G):
     """Poses G (.., 3) -> the frame of pose g (x, y, yaw)."""
-    c, s = np.cos(g[2]), np.sin(g[2])
-    d = G[..., :2] - g[:2]
-    return np.stack([c * d[..., 0] + s * d[..., 1], -s * d[..., 0] + c * d[..., 1], wrap(G[..., 2] - g[2])], -1)
+    return np.stack([*to_frame(g, G[..., 0], G[..., 1]), wrap(G[..., 2] - g[2])], -1)
 
 
 def in_perturbed(P, dy, dpsi):
-    """Poses P (n, k, 3) in the logged t0 frame -> the frame of the perturbed t0 pose (0, dy, dpsi)."""
-    dy, dpsi = dy[:, None], dpsi[:, None]
-    c, s = np.cos(dpsi), np.sin(dpsi)
-    x, y = P[..., 0], P[..., 1] - dy
-    return np.stack([c * x + s * y, -s * x + c * y, P[..., 2] - dpsi], -1)
+    """Poses P (n, k, 3) in the logged t0 frame -> the frame of the perturbed t0 pose (0, dy, dpsi); the yaw is not wrapped."""
+    return np.stack([*to_frame((0.0, dy[:, None], dpsi[:, None]), P[..., 0], P[..., 1]), P[..., 2] - dpsi[:, None]], -1)
 
 
 def route_in_perturbed(f, dy, dpsi):
     """Route features (n, 200) in the logged frame -> the perturbed frame."""
     P = f.reshape(-1, 40, 5).copy()
     dy, dpsi = dy[:, None], dpsi[:, None]
-    c, s = np.cos(dpsi), np.sin(dpsi)
-    x, y, hc, hs, on = P[..., 1] * 20.0, P[..., 2] * 20.0 - dy, P[..., 3].copy(), P[..., 4].copy(), P[..., 0] > 0.5
-    P[..., 1:] = np.stack([np.where(on, v, 0) for v in ((c * x + s * y) / 20.0, np.clip((-s * x + c * y) / 20.0, -4, 4), c * hc + s * hs, -s * hc + c * hs)], -1)
+    x, y = to_frame((0.0, dy, dpsi), P[..., 1] * 20.0, P[..., 2] * 20.0)
+    hc, hs = to_frame((0.0, 0.0, dpsi), P[..., 3], P[..., 4])
+    P[..., 1:] = np.stack([np.where(P[..., 0] > 0.5, v, 0) for v in (x / 20.0, np.clip(y / 20.0, -4, 4), hc, hs)], -1)
     return P.reshape(-1, 200)
 
 
@@ -212,7 +206,7 @@ def one_log(log):
 def error_paths(T, a, dy0, v):
     """Lateral and heading error at times T (m,) for increments a (n, 3), final lateral error dy0 (n,), speed v (n,) -> y, psi (n, m)."""
     g = np.linspace(-1.6, 0.0, 161)
-    ramp = lambda s: np.clip((np.asarray(s)[None, :, None] - KEY_T[:3]) / 0.5, 0.0, 1.0)  # noqa: E731
+    ramp = lambda s: np.clip((np.asarray(s)[None, :, None] - T_KEY[:3]) / 0.5, 0.0, 1.0)  # noqa: E731
     psi = (ramp(g) * a[:, None, :]).sum(-1)
     F = np.concatenate([np.zeros((len(a), 1)), np.cumsum(0.5 * (psi[:, 1:] + psi[:, :-1]) * np.diff(g), 1)], 1)
     Ft = np.stack([np.interp(np.clip(T, -1.6, 0.0), g, f) for f in F])
@@ -248,25 +242,25 @@ def write_part(k, Q, ratio_all):
     base = dict(log=get("log"), cam_x=get("cam", np.float32)[:, 0], lht=get("lht", bool))
     render = dict(token=get("token"), paths=np.array([q["paths"] for q in Q]), pose=pose.astype(np.float32), vel=get("vel", np.float32), cam=get("cam", np.float32),
                   R=get("R", np.float32), K=get("K", np.float32), D=get("D", np.float32))
-    nav, yr = paths.data("stores", f"navtrain.{k:02d}"), paths.data("stores", f"yawrate.{k:02d}")
+    nav, yr = store.folder(NAVTRAIN[k]), store.folder(YAW_RATE[k])
     nav.mkdir(parents=True, exist_ok=True), yr.mkdir(parents=True, exist_ok=True)
-    np.savez(nav / "rows.npz", ego=np.c_[ego_rows(pose, vel, ax, cmd), route], fut=fut.astype(np.float32), kind="offline", **base)
+    np.savez(nav / "rows.npz", ego=np.c_[ego_rows(pose, vel, ax, cmd), route], fut=fut.astype(np.float32), kind=KINDS[OFFLINE], **base)
     n = len(Q)
     has = np.array([q["sdf"] is not None for q in Q])
-    ix = np.where(has, np.cumsum(has) - 1, -1).astype("i4")
-    np.savez(nav / "road.npz", sdf=np.stack([q["sdf"] for q in Q if q["sdf"] is not None]), ix=ix, geom=np.array(PLAIN, np.float32))
+    ix = store.raster_index(has)
+    np.savez(nav / "road.npz", sdf=store.stack_rasters([q["sdf"] for q in Q if q["sdf"] is not None]), ix=ix, geom=np.array(PLAIN, np.float32))
     np.savez(nav / "render.npz", ys=np.zeros((n, 8), np.float32), ps=np.zeros((n, 8), np.float32), **render)
 
     speed = np.hypot(*v_field.T)                          # the logged field, as the rows' selection was defined on it
     sel = np.flatnonzero(speed > VMIN)
     dy, dpsi, ys, ps = perturbation(speed[sel], np.random.default_rng([1, k]))
-    key, slot = [np.searchsorted(ALL_T, T) for T in (KEY_T, SLOT_T)]
+    key, slot = [np.searchsorted(ALL_T, T) for T in (T_KEY, SLOT_T)]
     c, s = np.cos(pose[sel, :, 2]), np.sin(pose[sel, :, 2])
     drift = np.stack([pose[sel, :, 0] - s * ys[:, key], pose[sel, :, 1] + c * ys[:, key], pose[sel, :, 2] + ps[:, key]], -1)
     pose_y = in_perturbed(drift, dy, dpsi)
     ego = np.c_[ego_rows(pose_y, vel[sel], ax[sel], cmd[sel]), route_in_perturbed(route[sel], dy, dpsi)]
-    np.savez(yr / "rows.npz", ego=ego, fut=in_perturbed(fut[sel], dy, dpsi).astype(np.float32), kind="yawrate", off=np.c_[dy, dpsi].astype(np.float32), ix=ix[sel],
-             road_of=f"navtrain.{k:02d}", **{q: v[sel] for q, v in base.items()})
+    np.savez(yr / "rows.npz", ego=ego, fut=in_perturbed(fut[sel], dy, dpsi).astype(np.float32), kind=KINDS[YAWRATE], off=np.c_[dy, dpsi].astype(np.float32), ix=ix[sel],
+             road_of=NAVTRAIN[k], **{q: v[sel] for q, v in base.items()})
     np.savez(yr / "render.npz", ys=ys[:, slot].astype(np.float32), ps=ps[:, slot].astype(np.float32), **{q: v[sel] for q, v in render.items()})
     return k, n, len(sel), float((~has).mean()), float(np.mean([q["route"] is not None for q in Q]))
 
@@ -286,11 +280,11 @@ def main():
         logs = sorted(set(logs) & set(a.logs.read_text().split()))
     RANK.update({t: i for i, t in enumerate(tokens)})
     print(f"{len(tokens)} tokens, {len(logs)} logs", flush=True)
-    by = {k: [] for k in range(PARTS)}
+    by = {k: [] for k in range(SHARDS)}
     with ProcessPoolExecutor(a.workers) as ex:
         for n, rows in enumerate(ex.map(one_log, logs)):
             for r in rows:
-                by[r["rank"] % PARTS].append(r)
+                by[r["rank"] % SHARDS].append(r)
             print(f"{n + 1} / {len(logs)} logs", flush=True)
     ratio_all = float(np.nanmedian([r["ratio"] for Q in by.values() for r in Q]))
     for k, Q in by.items():
