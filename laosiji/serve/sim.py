@@ -20,6 +20,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -144,9 +145,8 @@ def rewrite_configs(services: dict, out: Path) -> None:
 
 def run(a, src: Path, scenes: list[str]) -> int:
     out, venv = a.out, src / ".venv" / "bin"
-    env = {**os.environ, "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True", "TMPDIR": str(out / "tmp"), "PYTHONUNBUFFERED": "1", "VIRTUAL_ENV": str(src / ".venv"),
+    env = {**os.environ, "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True", "TMPDIR": str(a.tmp), "PYTHONUNBUFFERED": "1", "VIRTUAL_ENV": str(src / ".venv"),
            "PATH": f"{venv}:{os.environ['PATH']}", "ALPASIM_NUPLAN_ROOT": str(paths.data("scenes", "nuplan"))}
-    (out / "tmp").mkdir(exist_ok=True)
     procs, port, code = Services(out), free_port(), 1
     try:
         repo = Path(__file__).resolve().parents[2]
@@ -187,8 +187,8 @@ def run(a, src: Path, scenes: list[str]) -> int:
 def finish(a, scenes: list[str]) -> list[str]:
     """Drops what a run does not keep -> the listed scenes without a scored rollout."""
     out = a.out
-    for d in ("nre-cache", "tmp"):
-        shutil.rmtree(out / d, ignore_errors=True)
+    for d in (out / "nre-cache", a.tmp):
+        shutil.rmtree(d, ignore_errors=True)
     for f in glob.glob(f"{out}/rollouts/**/*.mp4", recursive=True):
         os.remove(f)
     try:
@@ -215,6 +215,7 @@ def main() -> int:
     a.out, a.ckpt = a.out.resolve(), a.ckpt.resolve()
     shutil.rmtree(a.out, ignore_errors=True)                 # a run restarts its whole list
     a.out.mkdir(parents=True)
+    a.tmp = Path(tempfile.mkdtemp(prefix="sim-"))            # the services' TMPDIR, in the caller's temp dir: a Unix socket path in it must stay under 108 bytes, which a deep --out breaks
     scenes, src = a.scenes.read_text().split(), paths.data("third_party", "alpasim")
     code = run(a, src, scenes)
     missing = finish(a, scenes)
