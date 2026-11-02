@@ -190,9 +190,11 @@ def slots_rendered(frames: dict, t0: int, P, V, cam) -> np.ndarray:
         cur[j] = frames[int(near[j])]
     if not real.all():
         track, ri = EgoTrack(P, V), np.flatnonzero(real)
-        for j in np.flatnonzero(~real):
+
+        def one(j):
             s = ri[np.abs(ri - j).argmin()]
             cur[j] = warp_frame(cur[s], cam, track(SLOT_T[j]), track(SLOT_T[s]))
+        list(POOL.map(one, np.flatnonzero(~real)))                  # each reads a real slot and writes a missing one
     return cur
 
 

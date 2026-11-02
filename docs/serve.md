@@ -5,11 +5,21 @@
 | file | role |
 |:--|:--|
 | `sim.py` | the run: wizard, every service as a host process, the check that every scene was scored |
-| `driver.py` | the gRPC service, one session per rollout, the encoder and policy forward, the session dump |
+| `driver.py` | the gRPC service: simulator messages to plain values, one session per rollout, the decision to a trajectory message |
+| `session.py` | the two tracks' sessions without gRPC: what a rollout received, each decision, the session dump |
+| `planner.py` | the encoder and policy forward on the card, captured as one CUDA graph |
 | `frames.py` | camera image to model frames, the 8 policy slots, the ego row, plan to rear axle |
-| `route.py` | route memory, route hold, route takeover |
-| `speed.py` | cruise profile and lead limit: where along the path the served poses sit |
+| `route.py` | route memory: the merged route and the 200 fed route numbers |
+| `hold.py`, `takeover.py` | route hold and route takeover (PAI) |
+| `speed.py` | cruise profile: where along the path the served poses sit |
+| `lead.py` | openpilot's lead MPC, the lead limit of the served speed |
 | `reference.py` | the trajectory the controller receives |
+| `geometry.py` | planar helpers the others share |
+
+A session takes plain values (`session.Pose`, waypoints, JPEG bytes) and returns a `session.Decision`, so it replays offline with any callable as
+its planner. The planner's forward is launch bound (the ONNX graph is interpreted node by node), so on a card it is captured once at start as a
+CUDA graph and replayed; the start checks that the replay gives the eager bits and serves eagerly, with a warning, if not. On one card, one
+rollout at a time, a PAI decision takes about 24 ms against 44 ms eagerly.
 
 ## The run
 
