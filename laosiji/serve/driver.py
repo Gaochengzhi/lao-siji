@@ -1,17 +1,16 @@
-"""The policy as an AlpaSim driver: a gRPC service, one session per rollout. `--track pai` is the 10 Hz f-theta path with the full serving layer, `--track nuplan`
-the 2 Hz pinhole path with the plan passed through. The sim launcher starts it; a call whose inputs are incomplete or whose inference raises fails the rollout.
+"""The policy as an AlpaSim driver: the gRPC service, one session.py session per rollout. It converts the simulator's messages to plain values and the
+session's decision to a trajectory message; everything else is in session.py. The sim launcher starts it; a call whose inputs are incomplete or whose
+inference raises fails the rollout.
 
 Under `--sessions DIR` every closed session writes DIR/<scene>.npz from what the policy actually read (docs/layout.md, "Driver dump").
 """
 from __future__ import annotations
 
 import argparse
-import hashlib
 import logging
 import math
 import signal
 import sys
-import threading
 import tomllib
 import types
 from concurrent.futures import ThreadPoolExecutor
@@ -23,14 +22,9 @@ from .. import paths
 from . import CAMERA
 from . import frames as F
 from .planner import Planner
-from .reference import anchor, eight, reference
-from .route import RouteHold, RouteMemory, RouteTakeover, command, window
-from .speed import Serve
+from .session import Camera, Decision, NuplanSession, PaiSession, Pose, yaw_of
 
 WORKERS = 8
-KEEP_US = 1_650_000                             # frames kept on the 10 Hz track
-STEP_US, TOL_US = 100_000, 30_000               # 10 Hz track
-KEY_STEP_US, KEY_TOL_US = 500_000, 2_000        # 2 Hz track
 
 
 def stubs():
@@ -48,31 +42,6 @@ import grpc  # noqa: E402
 from alpasim_grpc.v0 import common_pb2, egodriver_pb2, egodriver_pb2_grpc  # noqa: E402
 
 
-class Dump:
-    """The session file: per decision what was fed and planned, tokens stored once per distinct content."""
-
-    def __init__(self, path: Path, scene: str, session: str, cam_x: float):
-        self.path, self.head, self.index, self.tokens = path, dict(scene=scene, session=session, cam_x=cam_x, lht=False), {}, []
-        self.rows = {k: [] for k in ("t_us", "slots", "ego", "route", "anchor", "model", "served", "speed")}
-
-    def add(self, tokens, **row):
-        slots = []
-        for t in tokens:
-            key = hashlib.blake2b(t.tobytes(), digest_size=16).digest()
-            if key not in self.index:
-                self.index[key] = len(self.tokens)
-                self.tokens.append(t)
-            slots.append(self.index[key])
-        for k, v in dict(row, slots=slots).items():
-            self.rows[k].append(v)
-
-    def save(self):
-        r = self.rows
-        np.savez(self.path, **self.head, t_us=np.array(r["t_us"], np.int64), tokens=np.stack(self.tokens).astype(np.float16), slots=np.array(r["slots"], "i4"),
-                 ego=np.stack(r["ego"]).astype(np.float32), route=np.stack(r["route"]).astype(np.float32), anchor=np.array(r["anchor"], np.float64),
-                 model=np.stack(r["model"]).astype(np.float32), served=np.stack(r["served"]).astype(np.float32), speed=np.array(r["speed"], np.float32))
-
-
 def quat_R(q) -> np.ndarray:
     w, x, y, z = q.w, q.x, q.y, q.z
     return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
@@ -80,218 +49,33 @@ def quat_R(q) -> np.ndarray:
                      [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
 
 
-def yaw_of(q) -> float:
-    return math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+def session(req, track: str, planner: Planner, dump: Path | None):
+    """A session start -> the track's session."""
+    c = {c.logical_id: c for c in req.rollout_spec.vehicle.available_cameras}[CAMERA[track]]
+    t, i = c.rig_to_camera.vec, c.intrinsics
+    project = F.ftheta(i.ftheta_param, (i.resolution_w, i.resolution_h)) if track == "pai" else F.pinhole(i.opencv_pinhole_param)
+    camera = Camera(project, quat_R(c.rig_to_camera.quat), np.array([t.x, t.y, t.z], np.float64))
+    args = camera, req.debug_info.scene_id, req.session_uuid, planner, dump
+    if track == "nuplan":
+        return NuplanSession(*args)
+    vehicle = req.rollout_spec.vehicle
+    return PaiSession(*args, front=vehicle.rig_to_bounding_box.vec.x + vehicle.bounding_box.size_x / 2 - camera.t[0])
 
 
-def xy_of(p) -> np.ndarray:
-    return np.array([p.pose.vec.x, p.pose.vec.y])
+def pose(p, d) -> tuple[int, Pose]:
+    """An egomotion pose and its dynamic state -> (time us, Pose)."""
+    q = p.pose.quat
+    return int(p.timestamp_us), Pose(np.array([p.pose.vec.x, p.pose.vec.y]), yaw_of(q.w, q.x, q.y, q.z), p.pose.vec.z, (q.w, q.x, q.y, q.z),
+                                     np.array([d.linear_velocity.x, d.linear_velocity.y]), np.array([d.linear_acceleration.x, d.linear_acceleration.y]),
+                                     float(d.angular_velocity.z))
 
 
-def trajectory(t0: int, plan, pose, z: float, now: int):
-    """plan (t, x, y, yaw) relative to pose (x, y, yaw) at time t0 -> the trajectory of the samples at or after now, on a 0.1 s grid fixed to the plan's clock."""
-    t, x, y, h = plan
-    c, s = np.cos(pose[2]), np.sin(pose[2])
-    X, Y, yaw = pose[0] + c * x - s * y, pose[1] + s * x + c * y, np.unwrap(pose[2] + np.asarray(h))
-    first, last = math.ceil(max(0.0, (now - t0) * 1e-6) / 0.1 - 1e-9), math.floor(float(t[-1]) / 0.1 + 1e-9)
+def trajectory(d: Decision):
     out = common_pb2.Trajectory()
-    grid = np.arange(first, last + 1, dtype=np.float64) * 0.1
-    for g, a, b, e in zip(grid, np.interp(grid, t, X), np.interp(grid, t, Y), np.interp(grid, t, yaw)):
-        out.poses.append(common_pb2.PoseAtTime(timestamp_us=t0 + int(round(float(g) * 1e6)), pose=common_pb2.Pose(
-            vec=common_pb2.Vec3(x=float(a), y=float(b), z=z), quat=common_pb2.Quat(w=math.cos(0.5 * e), x=0.0, y=0.0, z=math.sin(0.5 * e)))))
+    for ts, x, y, e in zip(d.t_us, d.x, d.y, d.yaw):
+        out.poses.append(common_pb2.PoseAtTime(timestamp_us=ts, pose=common_pb2.Pose(
+            vec=common_pb2.Vec3(x=float(x), y=float(y), z=d.z), quat=common_pb2.Quat(w=math.cos(0.5 * e), x=0.0, y=0.0, z=math.sin(0.5 * e)))))
     return out
-
-
-class Session:
-    """What one rollout has received. The subclasses are the two tracks' decisions."""
-
-    def __init__(self, req, track: str, planner: Planner, sessions: Path | None):
-        c = {c.logical_id: c for c in req.rollout_spec.vehicle.available_cameras}[CAMERA[track]]
-        t = c.rig_to_camera.vec
-        self.cam_t, self.R, self.planner = np.array([t.x, t.y, t.z], np.float64), quat_R(c.rig_to_camera.quat), planner
-        self.project = self.projection(c.intrinsics)
-        self.scene = req.debug_info.scene_id
-        self.maps, self.frames, self.poses, self.states, self.memory = None, {}, {}, {}, RouteMemory()
-        self.cmd, self.lock = np.array([0, 0, 0, 1], np.float32), threading.Lock()
-        self.dump = None if sessions is None else Dump(sessions / f"{self.scene}.npz", self.scene, req.session_uuid, t.x)
-
-    def image(self, im):
-        ycc = F.decode(im.image_bytes)
-        self.maps = self.maps or F.ModelFrames(self.project, self.R, ycc.shape[1::-1])
-        fr, ts = self.maps(ycc), int(im.frame_end_us)
-        with self.lock:
-            self.frames[ts] = fr
-            self.prune(ts)
-
-    def egomotion(self, P, D):
-        with self.lock:
-            for p, d in zip(P, D, strict=True):
-                ts = int(p.timestamp_us)
-                self.poses[ts] = p
-                self.states[ts] = (np.array([d.linear_velocity.x, d.linear_velocity.y]), np.array([d.linear_acceleration.x, d.linear_acceleration.y]),
-                                   float(d.angular_velocity.z))
-            self.prune_poses()
-
-    def route(self, r):
-        ts, wp = int(r.timestamp_us), [[w.x, w.y] for w in r.waypoints]
-        self.cmd = command(wp)
-        with self.lock:
-            self.memory.add(ts, wp)
-            self.seen_route(ts, wp)
-
-    def prune_poses(self):
-        pass
-
-    def seen_route(self, ts, wp):
-        pass
-
-    def close(self):
-        if self.dump is not None and self.dump.tokens:
-            self.dump.save()
-
-
-class PaiSession(Session):
-    """10 Hz: the slots are rendered frames, poses are interpolated, and the plan goes through the serving layer."""
-
-    def __init__(self, req, track, planner, sessions):
-        super().__init__(req, track, planner, sessions)
-        vehicle = req.rollout_spec.vehicle
-        self.serve = Serve(vehicle.rig_to_bounding_box.vec.x + vehicle.bounding_box.size_x / 2 - self.cam_t[0])
-        self.hold, self.takeover = RouteHold(), RouteTakeover()
-        self.unseen, self.route_pose, self.cmd_ts, self.t_first = {}, {}, None, None   # messages whose pose is not known yet; the pose of each message
-
-    @staticmethod
-    def projection(i):
-        return F.ftheta(i.ftheta_param, (i.resolution_w, i.resolution_h))
-
-    def prune(self, ts):
-        for k in [k for k in self.frames if k < ts - KEEP_US]:
-            del self.frames[k]
-
-    def prune_poses(self):
-        for k in [k for k in self.poses if k < max(self.poses) - 2 * KEEP_US]:
-            del self.poses[k], self.states[k]
-
-    def seen_route(self, ts, wp):
-        self.unseen[ts], self.cmd_ts = wp, ts
-
-    def pose_at(self, ts: int):
-        """(x, y, yaw) of the rig, linear between the two nearest egomotion samples; None outside them."""
-        t = np.array(sorted(self.poses), np.int64)
-        if not len(t) or ts < t[0] - TOL_US or ts > t[-1] + TOL_US:
-            return None
-        xy = np.array([xy_of(self.poses[k]) for k in t])
-        yaw = np.unwrap([yaw_of(self.poses[k].pose.quat) for k in t])
-        return np.array([np.interp(ts, t, xy[:, 0]), np.interp(ts, t, xy[:, 1]), np.interp(ts, t, yaw)])
-
-    def velocity(self, ts: int):
-        """Body velocity, acceleration, yaw rate of the sample nearest ts; rotated by the pose yaw when that matches the pose difference better (a state can arrive unrotated)."""
-        k = min(self.states, key=lambda t: abs(t - ts))
-        v, a, w = self.states[k]
-        p1, p0 = self.pose_at(k), self.pose_at(k - STEP_US)
-        if p1 is None or p0 is None or k - STEP_US < min(self.poses):
-            return v, a, w
-        Rz = F.rot(p1[2])
-        fd = Rz.T @ ((p1[:2] - p0[:2]) / (STEP_US * 1e-6))
-        return (Rz @ v, Rz @ a, w) if np.linalg.norm(Rz @ v - fd) + 0.5 < np.linalg.norm(v - fd) else (v, a, w)
-
-    def take_routes(self, t0: int):
-        """Messages up to t0 whose pose is known now go to the takeover raw and to the memory as fed."""
-        for ts in sorted(t for t in self.unseen if t <= t0):
-            pose = self.pose_at(ts)
-            if pose is not None:
-                self.route_pose[ts] = pose
-                self.takeover.add(ts, pose, np.round(self.unseen.pop(ts), 4))
-                self.hold.feed(ts, pose, self.memory)
-
-    def decide(self, now: int):
-        with self.lock:
-            self.t_first = now if self.t_first is None else self.t_first
-            ts = [t for t in self.frames if t <= now + TOL_US]
-            t0 = max(ts) if ts else None
-            p0 = self.pose_at(t0) if ts else None
-            if p0 is None or now - t0 > STEP_US + TOL_US:
-                raise RuntimeError(f"no frame with an ego pose at drive time {now} (latest frame {t0})")
-            keys = [p for p in (self.pose_at(t0 + int(d)) for d in F.KEY_US) if p is not None]
-            R0 = F.rot(p0[2]).T
-            pose = np.array([[*(R0 @ (p[:2] - p0[:2])), (p[2] - p0[2] + np.pi) % (2 * np.pi) - np.pi] for p in keys])
-            dyn = [self.velocity(t0 + int(d)) for d in F.KEY_US[4 - len(keys):]]
-            P, V = F.fill_history(pose, np.array([d[0] for d in dyn]), dyn[0][2])
-            frames, cmd = dict(self.frames), self.cmd.copy()
-            self.take_routes(t0)
-            if self.cmd_ts is not None and self.cmd_ts not in self.unseen and self.cmd_ts in self.memory.routes:
-                cmd = command(self.memory.routes[self.cmd_ts])   # the command of the route as fed, once it is fed
-            route = self.memory.polyline(t0, self.route_pose.get, p0)
-        rf = window(route).reshape(-1)
-        acc, wz, v = dyn[-1][1], float(dyn[-1][2]), float(np.hypot(*V[-1]))
-        ego = F.ego_row(P, V, acc, cmd)
-        tokens, mu, lead, lead_prob = self.planner(F.slots_rendered(frames, t0, P, V, self.cam_t), np.r_[ego, rf], self.dump is not None)
-        model = F.to_rear(mu, self.cam_t[:2])
-        over = self.takeover.step(p0, v, t0)
-        poses = self.serve(model, lead, lead_prob, float(mu[0, 3]), v, float(acc[0]), t0, route, (now - self.t_first) * 1e-6, over)
-        near = self.poses[min(self.poses, key=lambda t: abs(t - t0))]
-        ref, ax = reference(poses, v, wz, float(acc[0])), anchor(p0, near.pose.quat)
-        if self.dump is not None:
-            served = eight(ref)                                  # in the frame of p0, not of the tilted anchor
-            d = (ax[2] - p0[2] + np.pi) % (2 * np.pi) - np.pi
-            self.dump.add(tokens, t_us=t0, ego=ego, route=rf, anchor=p0, model=model, speed=v,
-                          served=np.c_[served[:, :2] @ F.rot(d).T, served[:, 2] + d] if d else served)
-        return trajectory(t0, ref, ax, near.pose.vec.z, now)
-
-
-class NuplanSession(Session):
-    """2 Hz: the slots are warped from keyframes, the plan is passed through."""
-
-    @staticmethod
-    def projection(i):
-        return F.pinhole(i.opencv_pinhole_param)
-
-    def prune(self, ts):
-        for k in sorted(self.frames)[:-4]:
-            del self.frames[k]
-
-    def pose_of(self, t: int):
-        near = min(self.poses, key=lambda q: abs(q - t), default=None)
-        if near is None or abs(near - t) > KEY_TOL_US:
-            return None
-        return (*xy_of(self.poses[near]), yaw_of(self.poses[near].pose.quat))
-
-    def velocity(self, ts: int):
-        """As PaiSession.velocity, the pose difference to the nearest other sample."""
-        v, a, w = self.states[ts]
-        near = [t for t in self.poses if t != ts and abs(t - ts) <= KEY_STEP_US + KEY_TOL_US]
-        if not near:
-            return v, a, w
-        o = min(near, key=lambda t: (abs(t - ts), t))
-        Rz = F.rot(yaw_of(self.poses[ts].pose.quat))
-        fd = Rz.T @ ((xy_of(self.poses[ts]) - xy_of(self.poses[o])) / ((ts - o) * 1e-6))
-        return (Rz @ v, Rz @ a, w) if np.linalg.norm(Rz @ v - fd) + 0.5 < np.linalg.norm(v - fd) else (v, a, w)
-
-    def decide(self, now: int):
-        with self.lock:
-            ts = [t for t in self.poses if t <= now and t in self.frames]
-            t0 = max(ts) if ts else None
-            if t0 is None or now - t0 > KEY_TOL_US:
-                raise RuntimeError(f"no frame and ego pose at drive time {now} (latest pair {t0})")
-            keys = [t0]
-            while len(keys) < 4 and (k := next((t for t in self.frames if abs(t - (keys[-1] - KEY_STEP_US)) <= KEY_TOL_US and t in self.poses), None)) is not None:
-                keys.append(k)
-            keys = keys[::-1]
-            p0 = self.pose_of(t0)
-            R0 = F.rot(p0[2]).T
-            pose = np.array([[*(R0 @ (xy_of(self.poses[k]) - p0[:2])), yaw_of(self.poses[k].pose.quat) - p0[2]] for k in keys])
-            pose[:, 2] = (pose[:, 2] + np.pi) % (2 * np.pi) - np.pi
-            dyn = [self.velocity(k) for k in keys]
-            P, V = F.fill_history(pose, np.array([d[0] for d in dyn]), dyn[0][2])
-            rf = window(self.memory.polyline(t0, self.pose_of, p0)).reshape(-1)
-            keyframes, cmd, z = [self.frames[k] for k in keys], self.cmd.copy(), self.poses[t0].pose.vec.z
-        ego = F.ego_row(P, V, dyn[-1][1], cmd)
-        tokens, mu, _, _ = self.planner(F.slots_warped(keyframes, P, V, self.cam_t), np.r_[ego, rf], self.dump is not None)
-        model = F.to_rear(mu, self.cam_t[:2])
-        if self.dump is not None:
-            self.dump.add(tokens, t_us=t0, ego=ego, route=rf, anchor=p0, model=model, served=model, speed=float(np.hypot(*V[-1])))
-        plan = np.r_[np.zeros((1, 3)), np.asarray(model, np.float64)]
-        return trajectory(t0, (np.arange(9, dtype=np.float64) * 0.5, *plan.T), p0, z, now)
 
 
 class Driver(egodriver_pb2_grpc.EgodriverServiceServicer):
@@ -299,7 +83,7 @@ class Driver(egodriver_pb2_grpc.EgodriverServiceServicer):
         self.track, self.planner, self.dir, self.sessions = track, planner, sessions, {}
 
     def start_session(self, req, ctx):
-        self.sessions[req.session_uuid] = (PaiSession if self.track == "pai" else NuplanSession)(req, self.track, self.planner, self.dir)
+        self.sessions[req.session_uuid] = session(req, self.track, self.planner, self.dir)
         return common_pb2.SessionRequestStatus()
 
     def close_session(self, req, ctx):
@@ -308,22 +92,22 @@ class Driver(egodriver_pb2_grpc.EgodriverServiceServicer):
 
     def submit_image_observation(self, req, ctx):
         if req.camera_image.logical_id == CAMERA[self.track]:
-            self.sessions[req.session_uuid].image(req.camera_image)
+            self.sessions[req.session_uuid].image(int(req.camera_image.frame_end_us), req.camera_image.image_bytes)
         return common_pb2.Empty()
 
     def submit_egomotion_observation(self, req, ctx):
-        self.sessions[req.session_uuid].egomotion(req.trajectory.poses, req.dynamic_states)
+        self.sessions[req.session_uuid].egomotion(pose(p, d) for p, d in zip(req.trajectory.poses, req.dynamic_states, strict=True))
         return common_pb2.Empty()
 
     def submit_route(self, req, ctx):
-        self.sessions[req.session_uuid].route(req.route)
+        self.sessions[req.session_uuid].route(int(req.route.timestamp_us), [[w.x, w.y] for w in req.route.waypoints])
         return common_pb2.Empty()
 
     def submit_recording_ground_truth(self, req, ctx):
         return common_pb2.Empty()
 
     def drive(self, req, ctx):
-        return egodriver_pb2.DriveResponse(trajectory=self.sessions[req.session_uuid].decide(int(req.time_now_us)))
+        return egodriver_pb2.DriveResponse(trajectory=trajectory(self.sessions[req.session_uuid].decide(int(req.time_now_us))))
 
     def get_version(self, req, ctx):
         major, minor, patch = API
