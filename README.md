@@ -62,7 +62,7 @@ All trainings use one recipe, [configs/recipe.toml](configs/recipe.toml), on hum
 
 Rollouts cover 719 PAI-AV training scenes and 1 031 listed nuPlan scenes, of which the report's run has samples from 1 020; none of the 433 exam scenes is rolled in training. Relabeled samples enter from step 0, hinge-only samples from step 10 000, when the learning rate of the policy layers and the adapter drops tenfold. PAI-AV supplies most of the data but at most 22 % of a batch. A larger relabeled share brought no gain in closed loop.
 
-This code is a rewrite, not a rerun. The reported numbers come from the original chain, whose recipe changed along the way. Here every stage uses the final labels and every PAI-AV sweep uses the final serving layer, and the held-out monitoring logs are back in training. The `TBD` row below will show whether the rewrite reaches the same level.
+This code is a rewrite, not a rerun. The reported numbers come from the original chain, whose recipe changed along the way. Here every stage uses the final labels and every PAI-AV sweep uses the final serving layer, and the held-out monitoring logs are back in training. [Results](#results) compares the rewrite with the original checkpoints.
 
 ## Results
 
