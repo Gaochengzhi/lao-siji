@@ -108,10 +108,10 @@ def test_cycle_and_unknown_after():
 
 
 def test_mask_honoured():
-    env = os.environ.copy()
+    env, fake = os.environ.copy(), fake_env()
     try:
         os.environ.clear()
-        os.environ.update(fake_env())
+        os.environ.update(fake)
         assert sorted(visible_cards()) == ["0", "1"]
         os.environ["CUDA_VISIBLE_DEVICES"] = "1"
         assert sorted(visible_cards()) == ["1"]
