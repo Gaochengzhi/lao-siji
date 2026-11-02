@@ -21,7 +21,7 @@ $LAOSIJI_DATA/
 
 ## Row store: `stores/<part>/`
 
-A part is a set of aligned rows, written once. Only usable rows are stored: a row that can never be drawn is not in the file.
+A part is a set of aligned rows, written once. Only usable rows are stored: a row that can never be drawn is not in the file. `laosiji/store.py` holds the names, kinds, shapes and raster canvases below; every writer and reader takes them from there.
 
 | file | content |
 |:--|:--|

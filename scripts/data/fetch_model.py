@@ -28,8 +28,8 @@ def main():
         del n.attribute[:]
     del m.opset_import[:]
     m.opset_import.append(onnx.helper.make_opsetid("", 20))
-    onnx.save(m, str(paths.data("models/driving_model.ort.onnx")))
-    print(hf.sha256(paths.data("models/driving_model.ort.onnx")))
+    onnx.save(m, str(paths.model()))
+    print(hf.sha256(paths.model()))
 
 
 if __name__ == "__main__":

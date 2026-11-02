@@ -48,7 +48,7 @@ $A scripts/data/build_after160.py
 $A scripts/data/fetch_scenes.py nurec
 ```
 
-Every script resumes: a rerun skips finished files and continues partial ones. Each Hub file is checked against the Hub's size and sha256. `fetch_navtrain.py` keeps only `CAM_F0` of each archive (`--cams` changes that) and deletes the archive after extraction, so 449 GB pass through and about an eighth stays. `build_after160.py` needs no nuPlan devkit: it hands trajdata the log list itself and links the shipped city maps.
+Every script resumes: a rerun skips finished files and continues partial ones. Each Hub file is checked against the Hub's size and sha256. `fetch_navtrain.py` keeps only `CAM_F0` of each archive and deletes the archive after extraction, so 449 GB pass through and about an eighth stays. `build_after160.py` needs no nuPlan devkit: it hands trajdata the log list itself and links the shipped city maps.
 
 A refused NuRec request stops with a message: accept the terms on the dataset page and log in first. Some networks cap one connection hard, and many parallel streams through one proxy can starve each other: `--jobs` sets the parallel files.
 
@@ -111,7 +111,7 @@ Estimates for a full build, from the numbers above. Tokens need about 45 GB. One
 Run on the smallest real item only, or not at all:
 
 - `fetch_navtrain.py navtrain` without `--only`: 2 of the 64 archives were fetched. 839 rows had all 4 frames in them.
-- `fetch_navtrain.py logs` on `trainval`: the 7 GB archive was never fetched by this script. The 476 MB `test` archive went through the same code; `rows.py` read pickles from an earlier download.
+- `fetch_navtrain.py logs` on `trainval`: the 7 GB archive was never fetched by this script. The 476 MB `test` archive went through the same code, when the script still took a `--logs` choice; `rows.py` read pickles from an earlier download.
 - `fetch_scenes.py nuplan` asset shards: none of the 15 was fetched, each is over 28 GB. The map cache and the configs were.
 - `fetch_scenes.py nurec`: 1 of 1152 scenes. A refused request was not tried: the token used has access.
 - `fetch_nuplan_logs.py`: 1 of 136 logs.

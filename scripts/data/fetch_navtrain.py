@@ -3,10 +3,10 @@
 Access: Hugging Face OpenDriveLab/OpenScene has no gate on its page, the nuPlan terms apply to the data (docs/data.md). The maps come from the public
 nuPlan archive, the scene filter from the NAVSIM repository.
 
-  python scripts/data/fetch_navtrain.py maps logs filter navtrain [--only 25] [--cams CAM_F0] [--jobs 8] [--logs trainval test]
+  python scripts/data/fetch_navtrain.py maps logs filter navtrain [--only 25] [--jobs 8]
 
 Writes under raw/navtrain/: maps/, navsim_logs/trainval/, navtrain.yaml, sensor_blobs/trainval/<log>/<camera>/. An archive is downloaded, checked,
-extracted and deleted, 449 GB in all; only the front camera is used, so --cams CAM_F0 keeps about an eighth of it. A rerun skips finished archives.
+extracted and deleted, 449 GB in all; only the front camera (CAMS) is used and kept, about an eighth of it. A rerun skips finished archives.
 """
 import argparse
 import subprocess
@@ -25,9 +25,11 @@ MAPS = "https://motional-nuplan.s3-ap-northeast-1.amazonaws.com/public/nuplan-v1
 NAVSIM_COMMIT = "0a380a9063d7162ec93d0f51e9990ebac585f720"
 FILTER = f"https://raw.githubusercontent.com/autonomousvision/navsim/{NAVSIM_COMMIT}/navsim/planning/script/config/common/train_test_split/scene_filter/navtrain.yaml"
 ROOT = paths.data("raw/navtrain")
+CAMS = ("CAM_F0",)                                        # the camera directories kept from the blob archives
+LOGS = "openscene_metadata_trainval.tgz"
 
 
-def archive(e: dict, dest: Path, strip: int, cams: list[str]):
+def archive(e: dict, dest: Path, strip: int, cams=()):
     """One tgz: download, check, extract, delete; a .done file marks it finished."""
     name, done = Path(e["path"]).name, ROOT / ".done" / Path(e["path"]).name
     if done.exists():
@@ -58,9 +60,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("parts", nargs="+", choices=["maps", "logs", "filter", "navtrain"])
     ap.add_argument("--only", type=int, nargs="*", help="navtrain: only these archive numbers (a current and a history archive each)")
-    ap.add_argument("--cams", nargs="*", default=["CAM_F0"], help="camera directories to keep")
     ap.add_argument("--jobs", type=int, default=8)
-    ap.add_argument("--logs", nargs="*", default=["trainval"], help="trainval, the rows; test, 476 MB")
     a = ap.parse_args()
     ROOT.mkdir(parents=True, exist_ok=True)
     if "maps" in a.parts:
@@ -69,13 +69,13 @@ def main():
         urllib.request.urlretrieve(FILTER, ROOT / "navtrain.yaml")
     if "logs" in a.parts:
         for e in hf.tree(REPO, "openscene-v1.1"):
-            if Path(e["path"]).name in {f"openscene_metadata_{s}.tgz" for s in a.logs}:
-                archive(e, ROOT / "navsim_logs", 2, [])
+            if Path(e["path"]).name == LOGS:
+                archive(e, ROOT / "navsim_logs", 2)
     if "navtrain" in a.parts:
         es = [e for e in hf.tree(REPO, "navsim") if Path(e["path"]).name.startswith(("navtrain_current_", "navtrain_history_"))]
         es = [e for e in es if a.only is None or int(Path(e["path"]).name.split("_")[-1].split(".")[0]) in a.only]
         with ThreadPoolExecutor(a.jobs) as ex:
-            list(ex.map(lambda e: archive(e, ROOT / "sensor_blobs/trainval", 1, a.cams), es))
+            list(ex.map(lambda e: archive(e, ROOT / "sensor_blobs/trainval", 1, CAMS), es))
 
 
 if __name__ == "__main__":
