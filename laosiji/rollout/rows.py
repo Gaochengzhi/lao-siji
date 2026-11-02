@@ -151,6 +151,7 @@ def merge(sweep, parts):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("sweep", choices=sorted(RECIPES))
+    ap.add_argument("--workers", type=int, default=len(os.sched_getaffinity(0)), help="processes, default every core this job may use; the job runner does not pin cores, so the chain passes its booking")
     ap.add_argument("--keep-parts", action="store_true", help="keep the per-scene part files under sweeps/<sweep>/parts")
     a = ap.parse_args()
     root = paths.data("sweeps", a.sweep)
@@ -159,7 +160,7 @@ def main():
     (root / "parts").mkdir(exist_ok=True)
     jobs = [(a.sweep, str(f), str(root / "parts" / f.name)) for f in sessions]
     done, failed = [], []
-    with ProcessPoolExecutor(len(os.sched_getaffinity(0))) as ex:
+    with ProcessPoolExecutor(a.workers) as ex:
         running = {ex.submit(scene_part, j): j for j in jobs}
         for fu in as_completed(running):
             try:

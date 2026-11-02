@@ -50,4 +50,4 @@ $LAOSIJI_DATA/third_party/alpasim/.venv/bin/python -m laosiji.rollout.rows sweep
 $LAOSIJI_DATA/envs/train/bin/python -m laosiji.rollout.shipped sweep1
 ```
 
-The rows job runs one worker per core it holds (its CPU affinity). `--keep-parts` keeps the per-scene files under `sweeps/<sweep>/parts/`. Without it they are removed after the merge. The job fails when more than 1 % of the scenes fail; the rest of the failures are printed and left out.
+`--workers` defaults to every core the job may use (its CPU affinity); the chain passes the 32 cores it books, since the job runner does not pin cores. `--keep-parts` keeps the per-scene files under `sweeps/<sweep>/parts/`. Without it they are removed after the merge. The job fails when more than 1 % of the scenes fail; the rest of the failures are printed and left out.
