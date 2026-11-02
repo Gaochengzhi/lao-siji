@@ -20,7 +20,7 @@ Southeast University, Team Lao Siji
 
 This repository holds the recipe behind our entry to the PAI-AV track of the AlpaSim E2E Closed Loop Challenge, from public sources to a trained policy: fetch the data, roll out, label, train, evaluate. On the private leaderboard the entry reads a Policy Capability Score (PCS) of 2497 [2427, 2568] at the report's snapshot; [Results](#results) says how to read that number.
 
-> **Status.** Code only, no weights, no rollouts, no derived data. The chain is being migrated stage by stage, and the score of a checkpoint rebuilt from this code is not known yet. It is marked `TBD` below.
+> **Status.** Code only, no weights, no rollouts, no derived data. The whole chain was rebuilt from this code on one server and passed: see [Results](#results). What was tested only on small slices is listed in [AGENTS.md](AGENTS.md#what-was-run).
 
 ## Main ideas
 
@@ -86,7 +86,26 @@ This code is a rewrite, not a rerun. The reported numbers come from the original
 | original checkpoints, this repository's serving and scoring code, seed 0 | 432 | 0.9180 | 30 | 24 |
 | same, seed 1 (submitted) | 432 | 0.9293 | 27 | 22 |
 | same, seed 2 | 433 | 0.9081 | 34 | 29 |
-| **rebuilt from this code, three seeds** | `TBD` | `TBD` | `TBD` | `TBD` |
+| rebuilt from this code, seed 0 | 433 | 0.9182 | 30 | 25 |
+| rebuilt, seed 1 | 433 | 0.9068 | 36 | 29 |
+| rebuilt, seed 2 | 433 | 0.9162 | 32 | 26 |
+| **rebuilt, three-seed mean** | 433 | **0.9137** | 32.7 | 26.7 |
+| original checkpoints, three-seed mean | | 0.9185 | 30.3 | 25.0 |
+
+The rebuild minus the original, per scene over three seeds, is -0.0042 [-0.0175, +0.0090] on 431 shared scenes. The two are not separable, which does not make them equal: a gap under 0.020 cannot be resolved on this exam. The rebuilt checkpoints were not selected on the exam, so no seed was picked from them.
+
+**Each stage of the rebuild.** One exam read per stage, same scorer and serving layer, Harmonizer off.
+
+| stage | mean | zeros | at-fault zeros | step to previous [95 %] |
+|:--|--:|--:|--:|--:|
+| `t0` | 0.7721 | 89 | 46 | |
+| `t1` | 0.8266 | 62 | 43 | +0.0545 [+0.0224, +0.0880] |
+| `t2` | 0.8870 | 43 | 36 | +0.0603 [+0.0290, +0.0920] |
+| `t3` | 0.9047 | 35 | 31 | +0.0178 [-0.0046, +0.0409] |
+| `t4` | 0.9195 | 31 | 27 | +0.0148 [-0.0063, +0.0362] |
+| `final`, three seeds | 0.9137 | 32.7 | 26.7 | -0.0058 [-0.0211, +0.0093] |
+
+The first two steps are clear gains. From `t3` on no single step is separable, though the chain gains about +0.027 from `t2` to `final` in total.
 
 The composite read re-reads only the scenes the last serving rule touches and carries the rest over. For it the report also gives a mean calibrated towards the leaderboard, 0.845 [0.758, 0.930], and a predicted PCS of 2619 [2497, 2788]. Against the blind 0.788 and 2497 both overshoot, and the estimated gain did not carry over in full. By our estimate, selection of the seed and the serving rules on this exam explains about a third of the gap. The rest cannot be separated between exam overfitting, the private scenes, the hosted setup and noise. With the Harmonizer on, the mean, calibrated mean and predicted PCS become 0.911, 0.828 and 2569. This repository has no Harmonizer step.
 
@@ -134,7 +153,7 @@ Code, scene lists, pins and file manifests. No weights, rollouts or derived data
 - A multi-GPU Linux server. Each training needs a GPU with more than 24 GB of memory: the recipe runs out of memory at 24 GB. One training takes about one card-hour.
 - The two environments download 8.07 GB of wheels (3.14 GB training, 4.93 GB AlpaSim), and the renderer pull is 14.3 GB more. Time depends on your network, so pick a fast package index first.
 - Tested on Ubuntu 22.04, x86_64, NVIDIA driver 595.91.07, gcc-11 and CUDA toolkit 12.8. Host packages and disk needs are in [docs/setup.md](docs/setup.md).
-- The whole chain has not been timed end to end yet: `TBD`.
+- The whole chain took 58.65 job-hours, about 10 hours on six cards with data already on disk. Plan for about 435 GB of working disk on top of the data (an estimate made before the run). See [AGENTS.md](AGENTS.md).
 
 ## Data
 
@@ -182,11 +201,10 @@ The stages:
 | stage | goal | guide |
 |:--|:--|:--|
 | 0 | prepare the server: environments, pinned sources, renderer | [docs/setup.md](docs/setup.md) |
-| 1, 2 | download raw data and the shipped model, process training samples | [AGENTS.md](AGENTS.md), `scripts/data/` |
-| 3, 5 | build the rollout policies, train the final policy | [AGENTS.md](AGENTS.md), [configs/recipe.toml](configs/recipe.toml) |
-| 4 | roll out in AlpaSim and label the rollouts | [docs/rollout.md](docs/rollout.md) |
-| 6 | read the exam and build the score tables | [docs/eval.md](docs/eval.md) |
-| 7 | build and check the driver image | not in the repository yet |
+| 1, 2 | download raw data and the shipped model, process training samples | [docs/data.md](docs/data.md) |
+| 3 | run the chain: every training, rollout sweep and label step | [AGENTS.md](AGENTS.md), [docs/rollout.md](docs/rollout.md), [configs/recipe.toml](configs/recipe.toml) |
+| 4 | read the exam and build the score tables | [docs/eval.md](docs/eval.md) |
+| image | build and check the driver image | [docs/docker.md](docs/docker.md) |
 
 Long runs go through the job runner in `laosiji/cluster/`, described in [docs/cluster.md](docs/cluster.md).
 
@@ -204,10 +222,9 @@ configs/     the training recipe
 scripts/
   setup/     environments, pinned third-party sources, checks
   data/      fetch and process each data source
-  rollout/   rollout sweeps, not in the repository yet
   eval/      exam reads, scoring, paired comparison
 manifests/   scene lists, pins, expected file sizes
-docker/      driver image, not in the repository yet
+docker/      driver image
 report/      technical report source and figures
 docs/        setup, layout, rollout, serving, exam, job runner
 tests/       recipe checks
