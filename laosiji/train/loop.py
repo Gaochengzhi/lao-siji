@@ -66,7 +66,7 @@ def fit(out, pools, seed, steps, start, r):
     dev = torch.device("cuda")
     torch.manual_seed(seed)
     store = Store(pools, dev)
-    model = Policy(paths.data("models", "driving_model.ort.onnx")).to(dev)
+    model = Policy(paths.model()).to(dev)
     loss_of = Loss(store, r)
     total = r.steps_with_pools if pools else r.steps_offline
     second_from = r.hinge_from if pools else total

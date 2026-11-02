@@ -16,7 +16,6 @@ from .graph import DTYPE, OnnxGraph
 
 ACTION_T = (0.275, 0.525)                                    # the policy's action_t input
 PLAN_NODES = (479, 665)                                      # graph nodes of the off-policy temporal summarizer and its plan head
-T8 = 0.5 * np.arange(1, 9)                                   # the 8 poses a plan is scored on (s)
 
 
 def plan_weights(path) -> set:

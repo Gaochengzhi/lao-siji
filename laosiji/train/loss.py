@@ -18,18 +18,19 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from ..model.policy import T8, rear, t_weights
+from ..common import T_POSES
+from ..model.policy import rear, t_weights
 from .geometry import agent_hinge, densify, densify_valid, region_depth, shape_only, side_hinge
-from .store import HINGE, RELABELED, YAWRATE
+from ..store import HINGE, RELABELED, YAWRATE
 
-SIGMA = np.stack([0.3 + 0.2 * T8, 0.1 + 0.1 * T8, np.radians(1.0 + 1.0 * T8)])   # x (m), y (m), yaw (rad) per pose
+SIGMA = np.stack([0.3 + 0.2 * T_POSES, 0.1 + 0.1 * T_POSES, np.radians(1.0 + 1.0 * T_POSES)])   # x (m), y (m), yaw (rad) per pose
 
 
 class Loss:
     def __init__(self, store, recipe):
         self.s, self.r = store, recipe
         dev = store.dev
-        self.W = torch.as_tensor(t_weights(T8), device=dev)
+        self.W = torch.as_tensor(t_weights(T_POSES), device=dev)
         self.sigma = torch.as_tensor(SIGMA, dtype=torch.float32, device=dev)
         self.di, self.pi = torch.as_tensor(store.di, device=dev), torch.as_tensor(store.pi, device=dev)
         self.plan_columns = torch.as_tensor(np.isin(store.di, store.pi), device=dev)
