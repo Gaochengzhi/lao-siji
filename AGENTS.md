@@ -14,8 +14,8 @@ export PYTHONPATH=$PWD       # every command below runs from the repository root
 | 0 | environments, AlpaSim, scorer, renderer | [docs/setup.md](docs/setup.md) | about 40 min, 8 GB of wheels, 14 GB renderer |
 | 1 | download | [docs/data.md](docs/data.md) | days on a slow link, about 3 TB |
 | 2 | process into rows | [docs/data.md](docs/data.md) | 2 min CPU, about 2.6 GPU job-hours |
-| 3 | the chain: trainings and sweeps | [docs/rollout.md](docs/rollout.md), [docs/cluster.md](docs/cluster.md) | see stage 3 |
-| 4 | exam read and score | [docs/eval.md](docs/eval.md) | see stage 4 |
+| 3 | the chain: trainings and sweeps | [docs/rollout.md](docs/rollout.md), [docs/cluster.md](docs/cluster.md) | 44 job-hours |
+| 4 | exam read and score | [docs/eval.md](docs/eval.md) | 4.8 job-hours a read |
 | 5 | driver image | [docs/docker.md](docs/docker.md) | optional |
 
 You need a Linux server with several GPUs of more than 24 GB each: a training runs out of memory at 24 GB. Access: NuRec scenes are gated on Hugging Face (accept the terms, log in); nuPlan data follows its own licence terms. See `docs/data.md`, section Terms.
@@ -88,7 +88,7 @@ $T -m laosiji.chain > chain.json
 $T -m laosiji.cluster run chain.json --log-dir chain-logs
 ```
 
-Outputs per sweep: `stores/<part>/`; per training: `runs/<name>/ckpt-final.pt`. Rollout logs and session files go once a store is written. Peak disk during a sweep is about 300 GB.
+Outputs per sweep: `stores/<part>/`; per training: `runs/<name>/ckpt-final.pt`. Rollout logs and session files go once a store is written. A sweep's run directory stays well under 300 GB.
 
 ### Loss curves
 
@@ -128,4 +128,30 @@ The full build ran on one server with data already on disk. It used no earlier c
 - `renderer.sh`: the manifest and one layer, not the 38 GB pull.
 - `docs/data.md` section "Never cold-tested" and `docs/setup.md` section "Gaps" have the detail.
 
-Results of the full build are added here when the chain finishes.
+**Result of the full build**, one exam read per stage, Harmonizer off, pinned scorer, the same serving layer throughout:
+
+| stage | flat | zeros | at-fault | step to previous stage [95 % CI] |
+|:--|--:|--:|--:|--:|
+| `t0` | 0.7721 | 89 | 46 | |
+| `t1` | 0.8266 | 62 | 43 | +0.0545 [+0.0224, +0.0880] |
+| `t2` | 0.8870 | 43 | 36 | +0.0603 [+0.0290, +0.0920] |
+| `t3` | 0.9047 | 35 | 31 | +0.0178 [-0.0046, +0.0409] |
+| `t4` | 0.9195 | 31 | 27 | +0.0148 [-0.0063, +0.0362] |
+| `final`, seeds 0, 1, 2 | 0.9182, 0.9068, 0.9162; mean 0.9137 | 32.7 | 26.7 | -0.0058 [-0.0211, +0.0093] |
+
+From `t3` on a single step is not separable. Against the three seeds of the submitted recipe read the same way (mean 0.9185, 30.3 zeros, 25.0 at-fault), the rebuild differs by -0.0042 per scene [-0.0175, +0.0090]. A gap inside 0.020 cannot be resolved, so this shows the score held, not that the two are equal.
+
+**Cost**, pool-job wall-hours, one server of 6 cards shared with other users, 10 hours of wall clock:
+
+| stage | job-hours | wall note |
+|:--|--:|:--|
+| trainings `t0` .. `t4` | 4.3 | about 1 hour each, `t0` 0.45 |
+| nuPlan rollouts, 1031 scenes | 2.3 | 6 jobs |
+| PAI sweeps, 719 scenes each | 8.1 to 8.6 each | 30 jobs |
+| rows + shipped outputs per sweep | 0.1 | |
+| `final`, three seeds | 4.1 | |
+| exam reads, three seeds | 14.2 | 15 jobs each |
+
+Rows of the pools: `nuplan` 17 756, `sweep1` 87 129, `sweep2` 93 302, `sweep3` 23 188, `sweep4` 92 992. Peak disk stayed under 450 GB.
+
+The real chain ran on the server's own scheduler through a bridge that reads the same job list. `laosiji.cluster` itself ran its test jobs and one real simulation + score, on one card; see `docs/cluster.md`.
