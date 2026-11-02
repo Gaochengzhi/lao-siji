@@ -10,3 +10,8 @@ from pathlib import Path
 
 def data(*parts) -> Path:
     return Path(os.environ["LAOSIJI_DATA"]).joinpath(*parts)
+
+
+def model() -> Path:
+    """The shipped driving model."""
+    return data("models", "driving_model.ort.onnx")
