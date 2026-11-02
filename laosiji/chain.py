@@ -1,4 +1,5 @@
 """python -m laosiji.chain [--smoke] [--from STAGE] > jobs.json: every training, sweep and exam read as one job list (docs/layout.md, Job chain).
+python -m laosiji.chain --offline [--reuse-tokens] > offline.json: stage 2, the offline rows, tokens and shipped outputs of every navtrain and yaw-rate part.
 
 Each training starts from the shipped weights; earlier policies only supply rollouts. A sweep is one simulation job per scene list, one CPU job
 for the rows, one short GPU job for the shipped model's outputs, then its simulator logs go. `--smoke` cuts each training to 100 steps across the
@@ -14,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .paths import data
+from .store import NAVTRAIN, YAW_RATE
 
 ROOT = Path(__file__).resolve().parents[1]
 ALPASIM_PYTHON = "third_party/alpasim/.venv/bin/python"
@@ -43,6 +45,8 @@ BOOKINGS = dict(                                    # what each kind of job book
     roll_pai=dict(gpu_gb=22, cpus=6, ram_gb=48),
     roll_nuplan=dict(gpu_gb=32, cpus=8, ram_gb=60),
     rows=dict(gpu_gb=0, cpus=32, ram_gb=96),
+    rows_offline=dict(gpu_gb=0, cpus=48, ram_gb=160),
+    tokens=dict(gpu_gb=30, cpus=8, ram_gb=48),      # peak 29.2 GB on the card
     shipped=dict(gpu_gb=30, cpus=4, ram_gb=48),     # peak 29.1 GB on the card
     clean=dict(gpu_gb=0, cpus=1, ram_gb=2),
     score=dict(gpu_gb=0, cpus=16, ram_gb=32),
@@ -112,6 +116,20 @@ def exam(name, ckpt, after=(), smoke=False):
     return [*reads, job(f"score-{name}", score, "score", [j["name"] for j in reads])]
 
 
+def offline(reuse_tokens=False):
+    """Stage 2: one CPU job for the rows and rasters of every part, then per part its tokens and the shipped model's outputs on them.
+    --reuse-tokens leaves each part's tokens.npy as it is (AGENTS.md, What was run: tokens of rows whose images are gone)."""
+    cpus = BOOKINGS["rows_offline"]["cpus"]
+    jobs = [job("rows-offline", ["env", "PYTHONHASHSEED=0", data(ALPASIM_PYTHON), "scripts/data/rows.py", "--workers", cpus], "rows_offline")]
+    for part in NAVTRAIN + YAW_RATE:
+        after = ["rows-offline"]
+        if not reuse_tokens:
+            jobs.append(job(f"tokens-{part}", [sys.executable, "scripts/data/tokens.py", part, "--workers", BOOKINGS["tokens"]["cpus"]], "tokens", after))
+            after = [f"tokens-{part}"]
+        jobs.append(job(f"shipped-{part}", [sys.executable, "-m", "laosiji.rollout.shipped", part], "shipped", after))
+    return jobs
+
+
 def chain(smoke=False, start="t0"):
     """The stages from `start` on; a stage's training waits for the previous stage's sweep. Earlier stages' stores must exist."""
     jobs, after = [], []
@@ -130,7 +148,12 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--smoke", action="store_true")
     ap.add_argument("--from", dest="start", default="t0", choices=[s.name for s in STAGES], help="first stage; earlier stores must exist")
+    ap.add_argument("--offline", action="store_true", help="stage 2 instead: rows, tokens and shipped outputs of the offline parts")
+    ap.add_argument("--reuse-tokens", action="store_true", help="with --offline: keep the parts' tokens.npy, no tokens jobs")
     a = ap.parse_args()
+    if a.offline:
+        print(json.dumps(offline(a.reuse_tokens), indent=1))
+        sys.exit()
     if a.smoke:
         write_smoke_lists(a.start)
     print(json.dumps(chain(a.smoke, a.start), indent=1))

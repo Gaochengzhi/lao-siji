@@ -55,9 +55,14 @@ A refused NuRec request stops with a message: accept the terms on the dataset pa
 ## Process
 
 ```
+$T -m laosiji.chain --offline > stage2.json                 # the jobs below as one list
+$T -m laosiji.cluster run stage2.json --log-dir stage2-logs
+$T scripts/data/check_stores.py                             # rows, tokens and shipped outputs line up, row counts
+
+# what the list runs:
 PYTHONHASHSEED=0 $A scripts/data/rows.py --workers 48       # one CPU job, about 2 minutes
 $T scripts/data/tokens.py navtrain.00 --workers 8           # one GPU job per part: navtrain.00 .. 11, yawrate.00 .. 11
-python -m laosiji.rollout.shipped navtrain.00               # shipped.npz, every part
+$T -m laosiji.rollout.shipped navtrain.00                   # shipped.npz, every part
 ```
 
 `rows.py` writes `rows.npz`, `road.npz` and `render.npz` (what `tokens.py` reads: image paths, calibration, poses, the perturbation) for all parts. `tokens.py` writes `tokens.npy`. The formats are in `docs/layout.md`.

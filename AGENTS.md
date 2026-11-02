@@ -25,7 +25,9 @@ You need a Linux server with several GPUs of more than 50 GB each: a training pe
 - Every GPU job goes through `python -m laosiji.cluster run jobs.json`. It places jobs by booked memory, follows `after`, retries a failed or timed-out job once, kills every process a job started when the job ends, resumes on a rerun and writes one log per job. Do not pick cards by hand.
 - Chain stages through `after` and submit the whole chain at once. N independent runs are N jobs.
 - Do not poll a running job in a loop. Block once on its completion flag.
-- Smoke before a full run: `--smoke` first, then all.
+- Smoke before a full run: `--smoke` first, then all. `scripts/build.sh` does both.
+- After a fix, run the same command again: done jobs are skipped. `--retry-failed` gives a job that failed before every try again.
+- On a server shared with another scheduler, reserve cards and cores in it first and run inside that share (`docs/cluster.md`, A shared server). Optional.
 
 ## Stage 0: setup
 
@@ -56,15 +58,24 @@ $A scripts/data/fetch_scenes.py nurec
 
 Each script resumes and checks the Hub's size and sha256. Outputs: `models/`, `raw/`, `scenes/`. Check: `manifests/files.toml`.
 
+## Stages 2 to 4: one command
+
+```bash
+WORK=$HOME/laosiji-build                               # job lists, runner logs, the smoke root
+bash scripts/build.sh $WORK                            # add runner options after it, e.g. --cpus 60
+```
+
+It runs the steps below and stops at the first that does not pass. Run the same command again after a stop or a fix; it resumes. It holds the runner for about 10 hours, so start it under tmux or similar.
+
 ## Stage 2: process
 
 ```bash
-PYTHONHASHSEED=0 $A scripts/data/rows.py --workers 48
-$T scripts/data/tokens.py navtrain.00 --workers 8      # one GPU job per part: navtrain.00 .. 11, yawrate.00 .. 11
-$T -m laosiji.rollout.shipped navtrain.00              # every part
+$T -m laosiji.chain --offline > $WORK/stage2.json     # rows.py (one CPU job), then per part tokens.py and laosiji.rollout.shipped (GPU jobs)
+$T -m laosiji.cluster run $WORK/stage2.json --log-dir $WORK/stage2-logs
+$T scripts/data/check_stores.py
 ```
 
-Outputs: `stores/navtrain.00 .. 11`, `stores/yawrate.00 .. 11`, 103 288 + 69 572 rows. Check: row counts as above; `$T -m laosiji.chain --smoke` in stage 3 reads them.
+Outputs: `stores/navtrain.00 .. 11`, `stores/yawrate.00 .. 11`, 103 288 + 69 572 rows. Check: `check_stores.py` exits 0 (tokens and shipped outputs line up with the rows, row counts as above). `--reuse-tokens` (`build.sh $WORK --reuse-tokens`) keeps tokens a part already has and runs no tokens job; see What was run.
 
 ## Stage 3: the chain
 
@@ -74,18 +85,19 @@ Intermediate policies only supply rollouts: every training starts from the shipp
 shipped model + offline rows -> t0 -> nuPlan rollouts -> t1 -> PAI sweep 1 -> t2 -> PAI sweep 2 -> t3 -> PAI sweep 3 -> t4 -> PAI sweep 4 -> final, seeds 0, 1, 2
 ```
 
-Each stage's training is its pool list; see Recipe in `docs/layout.md`. First the whole loop at small scale, on its own root that links `models/`, `scenes/`, `third_party/`, `envs/` and the offline stores:
+Each stage's training is its pool list; see Recipe in `docs/layout.md`. First the whole loop at small scale, on its own root that links `models/`, `scenes/`, `third_party/`, `envs/`, `raw/` and the offline stores:
 
 ```bash
-$T -m laosiji.chain --smoke > smoke.json
-$T -m laosiji.cluster run smoke.json --log-dir smoke-logs
+$T scripts/smoke_root.py $WORK/smoke_root
+LAOSIJI_DATA=$WORK/smoke_root $T -m laosiji.chain --smoke > $WORK/smoke.json
+LAOSIJI_DATA=$WORK/smoke_root $T -m laosiji.cluster run $WORK/smoke.json --log-dir $WORK/smoke-logs
 ```
 
-Then all of it:
+Then all of it, ending with the exam read of each final seed (stage 4):
 
 ```bash
-$T -m laosiji.chain > chain.json
-$T -m laosiji.cluster run chain.json --log-dir chain-logs
+$T -m laosiji.chain > $WORK/chain.json
+$T -m laosiji.cluster run $WORK/chain.json --log-dir $WORK/chain-logs
 ```
 
 Outputs per sweep: `stores/<part>/`; per training: `runs/<name>/ckpt-final.pt`. Rollout logs and session files go once a store is written. A sweep's run directory stays well under 300 GB.

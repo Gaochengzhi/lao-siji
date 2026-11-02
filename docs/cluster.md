@@ -3,10 +3,10 @@
 `laosiji/cluster` runs a list of jobs on the cards of one Linux server. It is one foreground process with subprocesses: no daemon, no database. Stop it and nothing keeps running; start it again and it resumes.
 
 ```
-python -m laosiji.cluster run jobs.json --log-dir logs/chain --cpus 8 --ram-gb 16
+python -m laosiji.cluster run jobs.json --log-dir logs/chain --cpus 8 --ram-gb 16 [--retry-failed]
 ```
 
-`--log-dir` defaults to `jobs.logs` next to the list, `--cpus` to the cores this process may use, `--ram-gb` to the memory available at start. One runner per log dir; a second one stops at once. Keep the runner alive across a disconnect with tmux or similar.
+`--log-dir` defaults to `jobs.logs` next to the list, `--cpus` to the cores this process may use, `--ram-gb` to the memory available at start. One runner per log dir; a second one stops at once. Keep the runner alive across a disconnect with tmux or similar. `scripts/build.sh` runs the three lists of stages 2 to 4 through it (`AGENTS.md`).
 
 | module | part |
 |:--|:--|
@@ -45,7 +45,7 @@ Each job runs with `LAOSIJI_JOB=<log dir>/<name>` in its environment, which ever
 Per job the log dir holds `<name>.log` (every try, appended), `<name>.done` and `<name>.failed`.
 
 - A failed try is retried once. A try that runs past `timeout_h` is killed and counts as a failure. If the retry fails too, the job's dependants are blocked and everything else goes on; the exit status is 1.
-- A rerun of the same list skips jobs with a done marker unless their command changed, gives a job with a failed marker one more try, and starts what was blocked if that try passes. A done job is not rerun when a job before it reruns.
+- A rerun of the same list skips jobs with a done marker unless their command changed, gives a job with a failed marker one more try (`--retry-failed`: every try again, for a failure whose cause was fixed), and starts what was blocked if that try passes. A done job is not rerun when a job before it reruns.
 - SIGTERM or Ctrl-C kills every job's processes and prints the table. After a `kill -9` of the runner its jobs keep running until the next rerun, which first kills every process tagged with this log dir and then starts the jobs again.
 - Delete `<name>.done` to run a job again.
 
@@ -58,6 +58,10 @@ bad      failed   -         1   0.001
 dep_bad  blocked  -         0   0.000
 long     done     0         1   0.003
 ```
+
+## A shared server
+
+The runner knows only its own jobs. If the server has another scheduler, first reserve cards and cores in it for as long as the runner lives, then start the runner inside that share: `CUDA_VISIBLE_DEVICES` set to the reserved cards, `taskset -c` to the reserved cores, `--cpus` at most their number. Release the reservation when the runner exits. Without a reservation the other scheduler's jobs count as memory in use on a card (Placement), but cores and the host's process limit are not shared out.
 
 ## What ran
 

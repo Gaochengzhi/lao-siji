@@ -43,9 +43,10 @@ def write_jobs(d, jobs):
     return path
 
 
-def pool(d, wait=True):
+def pool(d, wait=True, retry_failed=False):
     """The runner on d/jobs.json with logs in d/logs: its completed process, or the running one."""
     cmd = [sys.executable, "-m", "laosiji.cluster", "run", str(d / "jobs.json"), "--log-dir", str(d / "logs"), "--cpus", "8", "--ram-gb", "16"]
+    cmd += ["--retry-failed"] if retry_failed else []
     if wait:
         return subprocess.run(cmd, env=fake_env(), cwd=REPO, capture_output=True, text=True, timeout=180)
     return subprocess.Popen(cmd, env=fake_env(), cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -165,6 +166,9 @@ def test_retry_blocked_and_resume():
     r = pool(d)                                         # rerun: done jobs skipped, the failed one gets one more try
     assert r.returncode == 1 and "2 already done" in r.stdout, r.stdout
     assert (logs / "bad.log").read_text().count("# ") == 3 and (logs / "flaky.log").read_text().count("# ") == 2
+
+    r = pool(d, retry_failed=True)                      # --retry-failed: every try again
+    assert r.returncode == 1 and (logs / "bad.log").read_text().count("# ") == 5, r.stdout
 
     fixed.touch()                                       # rerun after the fix: the blocked job runs too
     r = pool(d)

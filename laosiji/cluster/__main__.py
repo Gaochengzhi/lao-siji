@@ -2,7 +2,7 @@
 
 A job is {"name", "cmd": [argv], "gpu_gb", "cpus", "ram_gb", "after": [names], "timeout_h"}; gpu_gb 0 is a CPU job, timeout_h is optional.
 One foreground process starts every job as a subprocess on the card with the most room, once its `after` jobs are done and its booking fits.
-Files in the log dir, per job: <name>.log, <name>.done (a rerun skips the job), <name>.failed (a rerun gives it one more try).
+Files in the log dir, per job: <name>.log, <name>.done (a rerun skips the job), <name>.failed (a rerun gives it one more try, --retry-failed all).
 A rerun first kills whatever a killed runner left behind. See docs/cluster.md.
 
 Modules: jobs (the list), graph (after), cards (placement), markers (resume), procs (finding and killing a job's processes), runner (the loop).
@@ -37,7 +37,7 @@ def run(a) -> int:
         sys.exit(f"another runner holds {log_dir}")
     jobs = load_jobs(a.jobs)
     check_graph(jobs)
-    resume(jobs, log_dir)
+    resume(jobs, log_dir, a.retry_failed)
     killed, left = kill_pool(log_dir)
     if left:
         sys.exit(f"processes {left} of an earlier runner survive SIGKILL")
@@ -61,6 +61,7 @@ def main():
     r.add_argument("--log-dir", help="default: <jobs without suffix>.logs next to the list")
     r.add_argument("--cpus", type=int, help="CPU budget, default every core this process may use")
     r.add_argument("--ram-gb", type=float, help="RAM budget, default the memory available at start")
+    r.add_argument("--retry-failed", action="store_true", help="a job that failed in an earlier run gets every try again, not one")
     sys.exit(run(p.parse_args()))
 
 

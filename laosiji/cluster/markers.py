@@ -1,7 +1,7 @@
 """Resume: per-job marker files in the log dir.
 
 <name>.done holds {"cmd", "card", "hours"}; a rerun skips the job unless its command changed.
-<name>.failed: the job failed every try of an earlier run; a rerun gives it one more try.
+<name>.failed: the job failed every try of an earlier run; a rerun gives it one more try, or all of them under --retry-failed.
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pathlib import Path
 from .jobs import Job, log
 
 
-def resume(jobs: dict[str, Job], log_dir: Path) -> None:
+def resume(jobs: dict[str, Job], log_dir: Path, retry_failed: bool = False) -> None:
     for j in jobs.values():
         done = log_dir / f"{j.name}.done"
         if done.exists():
@@ -21,7 +21,7 @@ def resume(jobs: dict[str, Job], log_dir: Path) -> None:
                 j.status, j.card, j.hours = "done", d["card"], d["hours"]
                 continue
             log(f"{j.name}: command changed, done marker ignored")
-        if (log_dir / f"{j.name}.failed").exists():
+        if (log_dir / f"{j.name}.failed").exists() and not retry_failed:
             j.max_tries = 1
 
 
