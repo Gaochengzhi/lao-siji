@@ -18,18 +18,15 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
-import torch
 
 from .. import paths
-from ..model.policy import Policy
-from ..model.vision import Vision
 from . import CAMERA
 from . import frames as F
+from .planner import Planner
 from .reference import anchor, eight, reference
 from .route import RouteHold, RouteMemory, RouteTakeover, command, window
 from .speed import Serve
 
-PLAN, LEAD, LEAD_PROB = slice(917, 917 + 495), slice(1907, 2051), slice(2051, 2054)   # means of the plan, lead outputs in the output vector
 WORKERS = 8
 KEEP_US = 1_650_000                             # frames kept on the 10 Hz track
 STEP_US, TOL_US = 100_000, 30_000               # 10 Hz track
@@ -49,28 +46,6 @@ def stubs():
 API = stubs()
 import grpc  # noqa: E402
 from alpasim_grpc.v0 import common_pb2, egodriver_pb2, egodriver_pb2_grpc  # noqa: E402
-
-
-class Planner:
-    """Encoder and policy on the card, one forward at a time."""
-
-    def __init__(self, ckpt: str, dev: str = "cuda"):
-        onnx_path = paths.model()
-        self.dev, self.lock = torch.device(dev), threading.Lock()
-        self.policy = Policy(onnx_path)
-        self.policy.load_state(ckpt)
-        self.policy.to(self.dev).eval()
-        self.vision = Vision(onnx_path).to(self.dev).eval()
-        self.traffic = torch.tensor([[1.0, 0.0]], device=self.dev)    # right-hand traffic: the simulator does not say
-
-    @torch.no_grad()
-    def __call__(self, cur: np.ndarray, row: np.ndarray, keep_tokens: bool):
-        """Slots (8, 2, 6, 128, 256), fed row (220,) -> tokens (8, 32, 512) or None, plan (33, 15), lead, lead_prob."""
-        prev = np.concatenate([np.zeros((1,) + F.FRAME, np.uint8), cur[:-1]])         # the oldest slot's pair starts from a zero image
-        with self.lock:
-            H = self.vision.encode(torch.from_numpy(prev).to(self.dev), torch.from_numpy(cur).to(self.dev)).reshape(1, 8, 32, 512)
-            out = self.policy(H, torch.from_numpy(row[None]).to(self.dev), self.traffic).float()[0]
-            return H[0].cpu().numpy() if keep_tokens else None, out[PLAN].reshape(33, 15).cpu().numpy(), out[LEAD].cpu().numpy(), out[LEAD_PROB].cpu().numpy()
 
 
 class Dump:
