@@ -9,7 +9,7 @@ import numpy as np
 import onnx
 import torch
 
-from .. import paths
+from .. import paths, store
 from ..model.policy import Policy
 
 BATCH = 256
@@ -29,15 +29,15 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("part")
     a = ap.parse_args()
-    d, model_path = paths.data("stores", a.part), paths.data("models", "driving_model.ort.onnx")
+    d = store.folder(a.part)
     lht = np.load(d / "rows.npz")["lht"]
     tokens = np.load(d / "tokens.npy", mmap_mode="r")
     n = len(lht)
-    slots = np.load(d / "slots.npy") if (d / "slots.npy").exists() else np.arange(8 * n).reshape(n, 8)
-    di, pi = output_columns(model_path)
+    slots = store.slots(d, n)
+    di, pi = output_columns(paths.model())
     dev = torch.device("cuda")
-    model = Policy(model_path).to(dev).eval()
-    tc = torch.as_tensor(np.where(lht[:, None], [[0.0, 1.0]], [[1.0, 0.0]]), dtype=torch.float32, device=dev)
+    model = Policy(paths.model()).to(dev).eval()
+    tc = torch.as_tensor(store.traffic_side(lht), dtype=torch.float32, device=dev)
     out, plan = np.zeros((n, len(di)), np.float32), np.zeros((n, 33, 15), np.float32)
     with torch.no_grad():
         for i in range(0, n, BATCH):

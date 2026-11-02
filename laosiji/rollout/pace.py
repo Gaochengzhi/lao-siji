@@ -1,13 +1,11 @@
 """Human-referenced pace labels: how far along the teacher's path a label may run.
 
-Each row falls into one situation, first match:
-  YIELD   a pedestrian or rider near the corridor ahead, a moving vehicle crossing or oncoming into it, or the log stops or crawls ahead for a reason no
+Two situations decide, first match:
+  yield   a pedestrian or rider near the corridor ahead, a moving vehicle crossing or oncoming into it, or the log stops or crawls ahead for a reason no
           in-path lead explains. The label keeps the policy's own pace.
-  LAUNCH  below 3 m/s with no lead within 20 m, or the lead moving.
-  LEAD    an in-path lead within reach.
-  FREE    otherwise.
-Off YIELD, a 0.1 s IDM+ rollout toward the target speed (human speed ahead, fastest visible same-direction vehicle, curvature limit) gives a profile. The
-label takes it only where it runs ahead of the served plan, never above the curvature cap, the safe gap to in-path leads, or, except on LAUNCH, the human's
+  launch  below 3 m/s with no lead within 20 m, or the lead moving.
+Off yield, a 0.1 s IDM+ rollout toward the target speed (human speed ahead, fastest visible same-direction vehicle, curvature limit) gives a profile. The
+label takes it only where it runs ahead of the served plan, never above the curvature cap, the safe gap to in-path leads, or, except on launch, the human's
 position on the same clock + 8 m. Past the log's end that clock runs on at the human's last speed. A change is reverted where it would break the
 lateral-acceleration line, overlap an object the plan did not, or close below the hard gap. FOLLOW holds fixed numbers fitted once on logged human driving in
 the PAI training scenes: median headway and standstill gap, p5 headway as the hard gap, accelerations, lateral acceleration in turns.
@@ -17,9 +15,9 @@ from __future__ import annotations
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
 
-from .teacher import A_LAT_LIMIT, lane_return_path, lateral_read, place
-from ..common import wrap
-from .track import T_LABEL_US
+from ..common import T_PLAN, arc_length, shift_left, to_frame, wrap
+from .teacher import A_LAT_LIMIT, fade, lane_return_path, lateral_read, merge_length, place
+from .track import T_US
 
 FOLLOW = dict(T=1.782, s0=3.398, T_hard=0.843, a_acc=0.669, b_comf=0.852, a_launch=1.347, a_lat=2.799)
 DT, N_STEPS, TAU_S, DELTA, B_MAX, JERK_UP, V_MAX = 0.1, 40, 0.4, 4.0, 6.0, 5.0, 36.0
@@ -30,12 +28,12 @@ VISIBLE_LAT_M, VISIBLE_AHEAD_M, VISIBLE_OVER = 8.0, 80.0, 3.0
 HUMAN_LOOK_M, HARD_GAP_M, CLOCK_MARGIN_M = 30, 1.0, 8.0
 REACH_M = 125.0
 VEHICLE, VRU = (0, 1), (2, 3)
-BOX_TIMES = np.arange(9) * 0.5
+HUMAN_MERGE_S = 3.0                          # the ego's offset from the human path decays over this horizon
 
 
 def arcs_of(poses):
-    P = np.r_[np.zeros((1, 2)), np.asarray(poses, np.float64)[:, :2]]
-    return np.cumsum(np.hypot(*np.diff(P, axis=0).T))
+    """Poses (8, >= 2) in the row frame -> their arc lengths from the origin (8,)."""
+    return arc_length(np.r_[np.zeros((1, 2)), np.asarray(poses, np.float64)[:, :2]])[1:]
 
 
 class Corridor:
@@ -53,17 +51,15 @@ class Corridor:
     @classmethod
     def on_human_path(cls, path, path_h, e0, v0):
         """The human path plus the ego's offset e0 decaying over the merge length (e0 = 0: the human path itself)."""
-        H = np.unwrap(np.asarray(path_h, np.float64))
-        L = float(np.clip(3.0 * v0, 6.0, 80.0))
-        t = np.clip(cls.U / L, 0.0, 1.0)
-        w = np.where(cls.U <= 0, 1.0, 1 - 10 * t ** 3 + 15 * t ** 4 - 6 * t ** 5)
-        return cls(np.asarray(path, np.float64) + np.stack([-np.sin(H), np.cos(H)], -1) * (e0 * w)[:, None], path_h)
+        P, H = np.asarray(path, np.float64), np.unwrap(np.asarray(path_h, np.float64))
+        t = np.clip(cls.U / merge_length(HUMAN_MERGE_S, v0), 0.0, 1.0)
+        w = np.where(cls.U <= 0, 1.0, fade(t))
+        return cls(np.stack(shift_left(P[:, 0], P[:, 1], H, e0 * w), -1), path_h)
 
     @classmethod
     def on_teacher_path(cls, tpath, anchor, path_h):
         arc, X, Y = tpath[:3]
-        c, s = np.cos(anchor[2]), np.sin(anchor[2])
-        x, y = c * (X - anchor[0]) + s * (Y - anchor[1]), -s * (X - anchor[0]) + c * (Y - anchor[1])
+        x, y = to_frame(anchor, X, Y)
         th0 = float(np.arctan2(y[4] - y[0], x[4] - x[0]))
         P = np.stack([np.interp(cls.U, arc, x), np.interp(cls.U, arc, y)], -1)
         b = cls.U < 0
@@ -131,13 +127,13 @@ def in_path_leads(G, front, half_w):
     return leads, gap0
 
 
-def _yields(G, front, half_w, reach):
+def _yields(G, front, half_w, reach) -> bool:
     ok = G["ok"]
     ahead = (G["ar"] + G["ea"] > front - 2.0) & (G["ar"] - G["ea"] < reach + front)
     vru = np.isin(G["cls"], VRU)[None] & ok & ahead & (np.abs(G["la"]) < G["ec"] + half_w + VRU_M)
     moving = np.nan_to_num(G["sp"], nan=0.0) > V_MOVING
     conflict = np.isin(G["cls"], VEHICLE)[None] & ok & moving & (np.abs(G["dh"]) >= LEAD_HEADING) & ahead & (np.abs(G["la"]) < G["ec"] + half_w + CONFLICT_M)
-    return "vru" if vru.any() else "conflict" if conflict.any() else ""
+    return bool(vru.any() or conflict.any())
 
 
 def _visible_speed(G, human_max):
@@ -177,7 +173,7 @@ def idm_profile(v0, target, leads, front, accel, clock=None):
             if tp >= 0:
                 if not inside[min(int(round(tp / 0.5)), 8)]:
                     continue
-                r, vl = float(np.interp(tp, BOX_TIMES, rear)), float(np.interp(tp, BOX_TIMES, va))
+                r, vl = float(np.interp(tp, T_PLAN, rear)), float(np.interp(tp, T_PLAN, va))
             else:
                 if not inside[0]:
                     continue
@@ -188,8 +184,8 @@ def idm_profile(v0, target, leads, front, accel, clock=None):
             ss = C["s0"] + max(0.0, vp * C["T"] + vp * (vp - vl) / (2 * sq))
             a = min(a, accel * (1 - (ss / max(g, 0.1)) ** 2)) if g > 0.1 else -B_MAX
         if clock is not None:
-            gv = float(np.interp(t, BOX_TIMES, clock)) - s
-            vv = float(np.interp(t, BOX_TIMES[1:] - 0.25, np.diff(clock) / 0.5))
+            gv = float(np.interp(t, T_PLAN, clock)) - s
+            vv = float(np.interp(t, T_PLAN[1:] - 0.25, np.diff(clock) / 0.5))
             sv = 0.5 + max(0.0, v * 0.3 + v * (v - vv) / (2 * sq))
             a = min(a, accel * (1 - (sv / gv) ** 2) if gv > 0.1 else -C["b_comf"])
         a = float(np.clip(a, -B_MAX, accel))
@@ -273,7 +269,7 @@ def human_clock(track, t0, s_ego):
     """(9,) the human's arc ahead of the ego at t0 + 0 .. 4 s; past the log it runs on at the human's last speed. None without a station."""
     if not np.isfinite(s_ego):
         return None
-    T = int(t0) + np.r_[0, T_LABEL_US]
+    T = int(t0) + T_US
     _, sq, ok = track.at_time(T)
     last = track.t[-1]
     v_end = float(np.median(track.v[track.t >= last - 1_000_000]))
@@ -281,7 +277,7 @@ def human_clock(track, t0, s_ego):
 
 
 def pace_label(ref, row, track, horizon, served_arcs, lateral_poses):
-    """One row -> (poses (8, 3), situation). The lateral label comes in at the served arcs; it is returned unchanged unless the pace rule moves it."""
+    """One row -> poses (8, 3). The lateral label comes in at the served arcs; it is returned unchanged unless the pace rule moves it."""
     A, v0, veh = row["anchor"], float(row["v0"]), row["veh"]
     front, half_w = float(veh[2] + veh[0] / 2), float(veh[1] / 2)
     box, ok = row["box"].astype(np.float64), row["box_ok"]
@@ -292,11 +288,10 @@ def pace_label(ref, row, track, horizon, served_arcs, lateral_poses):
     target = _target_speed(cor, path_v, v0, _visible_speed(G, float(path_v[20:].max())))
     reach = max(30.0, 4.0 * max(v0, float(target[0])) + 15.0)
     leads, gap0 = in_path_leads(G, front, half_w)
-    if _yields(G, front, half_w, reach) or track.cue(float(row["s_ego"]), int(row["t0_us"]), v0, gap0):
-        return lateral_poses, "YIELD"
+    if _yields(G, front, half_w, reach) or track.waits_ahead(float(row["s_ego"]), int(row["t0_us"]), v0, gap0):
+        return lateral_poses
     lead_v0 = next((float(va[0]) for rear, inside, va in leads if inside[0] and abs(rear[0] - front - gap0) < 1e-6), np.nan)
     launch = v0 < V_LAUNCH and (gap0 > LAUNCH_GAP_M or np.nan_to_num(lead_v0, nan=0.0) > V_MOVING)
-    situation = "LAUNCH" if launch else "LEAD" if gap0 <= reach else "FREE"
     clock = human_clock(track, row["t0_us"], float(row["s_ego"]))
     clock = None if clock is None else clock + CLOCK_MARGIN_M
     usable = clock is not None and np.isfinite(clock).all()
@@ -305,10 +300,10 @@ def pace_label(ref, row, track, horizon, served_arcs, lateral_poses):
     arcs = np.minimum(np.maximum(served_arcs, push), _lead_cap(leads, front))
     arcs = np.maximum(np.maximum(np.minimum.accumulate(arcs[::-1])[::-1], 0.0), served_arcs)
     if np.abs(arcs - served_arcs).max() <= 1e-4:
-        return lateral_poses, situation
+        return lateral_poses
     new = place(tpath, arcs, A)
     before = overlaps(lateral_poses, box, ok, veh)
     if lateral_read(new) > A_LAT_LIMIT or (overlaps(new, box, ok, veh) and not before) or not np.isfinite(new).all() or (
             closes_gap(arcs, leads, front) and not closes_gap(served_arcs, leads, front)):
-        return lateral_poses, situation
-    return new, situation
+        return lateral_poses
+    return new

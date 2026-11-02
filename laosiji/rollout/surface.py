@@ -12,19 +12,16 @@ from scipy.ndimage import binary_dilation
 from scipy.ndimage import distance_transform_edt as edt
 from scipy.ndimage import label as components
 
-from ..common import FRONT, HALF_W, MID, REAR, wrap
+from ..common import CORNERS, SIDE_MIDPOINTS, T_DENSE, T_PLAN, from_frame, to_frame, wrap
+from ..store import FAR, LATERAL_BINS_DEG, NH, NW, PLAIN, STRETCHED
 
-NH, NW, FINE, PAD = 128, 96, 0.25, 8.0
-PLAIN = (-8.0, -24.0, 0.5, 0.5)              # x0, y0, cell x, cell y: x -8 .. 56 m
-STRETCHED = (-8.0, -24.0, 1.25, 0.5)         # x -8 .. 152 m
+FINE, PAD = 0.25, 8.0                        # the drawing canvas: cell (m), padding on every side (m)
 BANDS = ((0, 320, 0), (256, 576, 288), (512, 704, 544))   # fine-canvas rows of each 80 m band: lo, hi, rows taken from here on
 LEVEL_M, MAP_REACH_M, MARGIN = 3.0, 170.0, 0.3
-CORNERS = np.array([[FRONT, HALF_W], [FRONT, -HALF_W], [REAR, HALF_W], [REAR, -HALF_W]])
-CORNERS_AND_SIDES = np.r_[CORNERS, [[FRONT, 0.0], [REAR, 0.0], [MID, HALF_W], [MID, -HALF_W]]]
-BINS_DEG = np.arange(-90.0, 91.0, 30.0)
+BOX = np.array(CORNERS)
+BOX_AND_SIDES = np.array(CORNERS + SIDE_MIDPOINTS)
 SAME, ONCOMING, JUNCTION = np.radians(60.0), np.radians(120.0), np.radians(30.0)
 OWN_AHEAD_M, OWN_BEHIND_M, JUNCTION_GROW_M = 100.0, 20.0, 6.0
-T_DENSE = np.arange(41) * 0.1
 
 
 class Canvas:
@@ -37,9 +34,9 @@ class Canvas:
         self.bx, self.by = int(geom[2] / FINE), int(geom[3] / FINE)
 
     def ring(self, xy, pose):
-        c, s = np.cos(pose[2]), np.sin(pose[2])
-        d = np.asarray(xy)[:, :2] - pose[:2]
-        x, y = c * d[:, 0] + s * d[:, 1], -s * d[:, 0] + c * d[:, 1]
+        """World points (m, >= 2) -> fine-canvas vertices for cv2 at 4 fractional bits."""
+        xy = np.asarray(xy)
+        x, y = to_frame(pose, xy[:, 0], xy[:, 1])
         return np.round(np.stack([(y - self.y0) / FINE - 0.5, (x - self.x0) / FINE - 0.5], -1) * 16).astype("i4")
 
     def fill(self, area, pose):
@@ -53,15 +50,15 @@ class Canvas:
         return img
 
     def sdf(self, inside):
-        """Fine mask -> (NH, NW) float16 signed distance, + inside, block mean of the fine cells, clipped at 20 m."""
+        """Fine mask -> (NH, NW) float16 signed distance, + inside, block mean of the fine cells, clipped at FAR."""
         if inside.all():
-            return np.full((NH, NW), 20.0, np.float16)
+            return np.full((NH, NW), FAR, np.float16)
         if not inside.any():
-            return np.full((NH, NW), -20.0, np.float16)
+            return np.full((NH, NW), -FAR, np.float16)
         d = edt(inside) - edt(~inside)
         d = np.where(inside, d - 0.5, d + 0.5) * FINE
         p = int(PAD / FINE)
-        return np.clip(d[p:self.nx - p, p:self.ny - p].reshape(NH, self.bx, NW, self.by).mean((1, 3)), -20, 20).astype(np.float16)
+        return np.clip(d[p:self.nx - p, p:self.ny - p].reshape(NH, self.bx, NW, self.by).mean((1, 3)), -FAR, FAR).astype(np.float16)
 
 
 def road_map(ds, anchors):
@@ -128,18 +125,19 @@ def evaluator_raster(m, pose, canvas=Canvas(STRETCHED)):
 
 
 def footprint_margins(sdf, geom, poses, points):
-    """sdf (NH, NW), poses (9, 3) [start, 8 poses] -> (41, K) distance of the footprint points at 0 .. 4 s; a point outside the canvas reads +20."""
-    t = np.r_[0, 0.5 * np.arange(1, 9)]
-    x, y, h = (np.interp(T_DENSE, t, poses[:, j])[:, None] for j in range(3))
-    c, s = np.cos(h), np.sin(h)
-    px, py = x + c * points[:, 0] - s * points[:, 1], y + s * points[:, 0] + c * points[:, 1]
+    """sdf (NH, NW), poses (9, 3) at T_PLAN -> (41, K) distance of the footprint points on T_DENSE; a point outside the canvas reads +FAR.
+
+    The numpy twin of the training's train/geometry.footprint_sdf (torch, another environment): the same grids, footprint points, cell-centre
+    bilinear read with border padding (grid_sample, align_corners False) and FAR off the canvas."""
+    x, y, h = (np.interp(T_DENSE, T_PLAN, poses[:, j])[:, None] for j in range(3))
+    px, py = from_frame((x, y, h), points[:, 0], points[:, 1])
     u, v = (px - geom[0]) / geom[2] - 0.5, (py - geom[1]) / geom[3] - 0.5
     outside = (u < -0.5) | (u > NH - 0.5) | (v < -0.5) | (v > NW - 0.5)
     u, v = np.clip(u, 0, NH - 1), np.clip(v, 0, NW - 1)
     i, j = np.minimum(u.astype(int), NH - 2), np.minimum(v.astype(int), NW - 2)
     fu, fv, f = u - i, v - j, sdf.astype(np.float32)
     val = (1 - fu) * ((1 - fv) * f[i, j] + fv * f[i, j + 1]) + fu * ((1 - fv) * f[i + 1, j] + fv * f[i + 1, j + 1])
-    return np.where(outside, 20.0, val)
+    return np.where(outside, FAR, val)
 
 
 ORIGIN = np.zeros((1, 3))
@@ -147,12 +145,12 @@ ORIGIN = np.zeros((1, 3))
 
 def label_stays_on(sdf, geom, label):
     """The road hinge is meaningful: the ego box is on the surface at t0 and the row's own target stays on it."""
-    return bool(footprint_margins(sdf, geom, np.r_[ORIGIN, label], CORNERS_AND_SIDES).min() >= 0)
+    return bool(footprint_margins(sdf, geom, np.r_[ORIGIN, label], BOX_AND_SIDES).min() >= 0)
 
 
 def human_stays_clear(sdf, geom, log, log_ok):
     """For a row without a target: the ego box is on the surface at t0, and the human's own next seconds (at least 1 s of log) keep the hinge margin."""
-    if footprint_margins(sdf, geom, np.zeros((9, 3)), CORNERS)[0].min() < 0:
+    if footprint_margins(sdf, geom, np.zeros((9, 3)), BOX)[0].min() < 0:
         return False
     alive = np.cumprod(log_ok[1:]).astype(bool)
     last = alive.sum() * 0.5
@@ -162,7 +160,7 @@ def human_stays_clear(sdf, geom, log, log_ok):
     for j in range(1, 9):
         if not alive[j - 1]:
             P[j] = P[j - 1]
-    return bool(footprint_margins(sdf, geom, P, CORNERS)[T_DENSE <= last + 1e-9].min() >= MARGIN)
+    return bool(footprint_margins(sdf, geom, P, BOX)[T_DENSE <= last + 1e-9].min() >= MARGIN)
 
 
 class LateralRegions:
@@ -213,10 +211,8 @@ class LateralRegions:
 
     def raster(self, a, z):
         sh = self.sh
-        c, s = np.cos(a[2]), np.sin(a[2])
-        X, Y = self.xc.ravel(), self.yc.ravel()
-        P = np.c_[a[0] + c * X - s * Y, a[1] + s * X + c * Y]
-        n, bins = len(P), np.radians(BINS_DEG)
+        P = np.stack(from_frame(a, self.xc.ravel(), self.yc.ravel()), -1)
+        n, bins = len(P), np.radians(LATERAL_BINS_DEG)
         same, onc = np.zeros((len(bins), n), bool), np.zeros((len(bins), n), bool)
         first, junction, in_own = np.full(n, np.nan), np.zeros(n, bool), np.zeros(n, bool)
         own, found = self.own_chain(a[0], a[1], z, a[2])
@@ -250,5 +246,5 @@ class LateralRegions:
     @staticmethod
     def distance(mask):
         if not mask.any():
-            return np.full(mask.shape, 20.0, np.float32)
+            return np.full(mask.shape, FAR, np.float32)
         return np.where(mask, -(edt(mask) - 0.5), edt(~mask) - 0.5) * PLAIN[2]
