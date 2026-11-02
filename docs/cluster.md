@@ -59,6 +59,16 @@ dep_bad  blocked  -         0   0.000
 long     done     0         1   0.003
 ```
 
+## What ran
+
+The full chain has not been run through this runner (`AGENTS.md`, What was run). The runner ran this gate on 2 real 85 GB cards of a shared server, inside a mask of those two cards, in about 7 minutes:
+
+- Three 44 GB trainings of 30 steps on the `nuplan` pool: two started at once, one per card; the third waited for room and took a card when one finished.
+- A 2-scene PAI simulation after the first training, on the checkpoint it wrote, sharing a card with the third training. Its first try killed the simulator with SIGKILL on purpose, which leaves its services running; the runner killed the 40 processes left behind and the retry started.
+- SIGTERM to the runner while the retry ran: 41 processes killed, the card memory back to 0. The rerun skipped the three done trainings and started the simulation again.
+- `kill -9` of the runner while that simulation ran: the simulator and its services (41 processes, 2.5 GB on the card) kept running as orphans. The next rerun killed all 41 first, then ran the simulation and a CPU job after it to the end, exit 0.
+- An independent scan before each stop found every descendant of the runner tagged (37 to 41 processes as the services came up, none untagged). After the run no tagged process, no compute process on the two cards and 0 MiB used on both remained.
+
 ## Tests
 
 `python -m tests.test_cluster` from the repository root, Linux, no GPU: a fake `nvidia-smi` on `PATH` reports two cards. It covers placement on two cards, the room rule, the mask, cycles and unknown `after`, an unknown field, retry, blocked dependants, resume, a changed command, timeout, and killing a child in its own session on timeout, on stop and on the rerun after a `kill -9`. About a minute.
