@@ -231,6 +231,17 @@ def test_rerun_after_kill9_reaps():
         other.wait()
 
 
+def test_jobs_pinned_to_own_cores():
+    """Two jobs at once get as many cores as they book, none shared."""
+    d = case("pinned")
+    probe = "import os, sys, time; open(sys.argv[1], 'w').write(' '.join(map(str, sorted(os.sched_getaffinity(0))))); time.sleep(1)"
+    write_jobs(d, [dict(name=n, cmd=[sys.executable, "-c", probe, str(d / n)], cpus=c) for n, c in (("a", 3), ("b", 5))])
+    r = pool(d)
+    assert r.returncode == 0, r.stdout + r.stderr
+    a, b = ({int(c) for c in (d / n).read_text().split()} for n in ("a", "b"))
+    assert len(a) == 3 and len(b) == 5 and not a & b, (a, b)
+
+
 def test_tag_matches_whole_entries():
     base = TMP / "tags"
     spawn = [subprocess.Popen(["sleep", "300"], env=os.environ | {procs.VAR: tag}) for tag in (f"{base}/a", f"{base}/ab", f"{base}x/a")]

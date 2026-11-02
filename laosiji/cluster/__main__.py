@@ -43,7 +43,10 @@ def run(a) -> int:
         sys.exit(f"processes {left} of an earlier runner survive SIGKILL")
     if killed:
         log(f"killed {len(killed)} processes an earlier runner left running")
-    cpus, ram_gb = a.cpus or len(os.sched_getaffinity(0)), a.ram_gb or available_ram_gb()
+    cores = len(os.sched_getaffinity(0))
+    if (a.cpus or 0) > cores:
+        sys.exit(f"--cpus {a.cpus}: this process may use {cores} cores, and every job is pinned to cores of its own")
+    cpus, ram_gb = a.cpus or cores, a.ram_gb or available_ram_gb()
     cards = visible_cards()
     check_fits(jobs, cards, cpus, ram_gb)
     log(f"{len(jobs)} jobs, {sum(j.status == 'done' for j in jobs.values())} already done; budget {cpus} cpus, {ram_gb:.0f} GB RAM, cards {sorted(cards)}")

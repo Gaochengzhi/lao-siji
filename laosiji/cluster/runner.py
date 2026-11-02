@@ -22,6 +22,7 @@ class Pool:
     def __init__(self, jobs: dict[str, Job], log_dir: Path, cpus: int, ram_gb: float):
         self.jobs, self.log_dir, self.cpus, self.ram_gb = jobs, log_dir, cpus, ram_gb
         self.running: list[Job] = []
+        self.free_cores = set(sorted(os.sched_getaffinity(0))[:cpus])   # the CPU budget never exceeds them, so a job that fits finds its cores
 
     def run(self) -> int:
         signal.signal(signal.SIGTERM, self.stop)
@@ -60,6 +61,8 @@ class Pool:
 
     def start(self, j: Job, card: str) -> None:
         j.card, j.status, j.t0 = card, "run", time.time()
+        j.cores = sorted(self.free_cores)[:j.cpus]
+        self.free_cores -= set(j.cores)
         j.tries += 1
         env = os.environ | {"CUDA_VISIBLE_DEVICES": card, VAR: job_tag(self.log_dir, j.name),
                             "OMP_NUM_THREADS": str(j.cpus), "MKL_NUM_THREADS": str(j.cpus)}
@@ -67,7 +70,8 @@ class Pool:
             out.write(f"# {time.strftime('%F %T')} try {j.tries}, card {card or 'none'}: {' '.join(j.cmd)}\n")
             out.flush()
             try:
-                j.proc = subprocess.Popen(j.cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+                j.proc = subprocess.Popen(j.cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, env=env, start_new_session=True,
+                                          preexec_fn=lambda cores=j.cores: os.sched_setaffinity(0, cores))
             except OSError as e:
                 out.write(f"# cannot start: {e}\n")
                 self.finish(j, 127)
@@ -78,6 +82,8 @@ class Pool:
     def finish(self, j: Job, rc: int) -> None:
         """A try ended: kill whatever it left running, then record the verdict."""
         killed, left = kill_job(self.log_dir, j.name)
+        self.free_cores |= set(j.cores)
+        j.cores = []
         if killed:
             log(f"{j.name}: killed {len(killed)} processes it left running" + (f"; {left} survive SIGKILL" if left else ""))
         j.hours += (time.time() - j.t0) / 3600

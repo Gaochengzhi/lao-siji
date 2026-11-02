@@ -43,7 +43,7 @@ BOOKINGS = dict(                                    # what each kind of job book
     roll_pai=dict(gpu_gb=22, cpus=6, ram_gb=48),
     roll_nuplan=dict(gpu_gb=32, cpus=8, ram_gb=60),
     rows=dict(gpu_gb=0, cpus=32, ram_gb=96),
-    shipped=dict(gpu_gb=8, cpus=4, ram_gb=48),
+    shipped=dict(gpu_gb=30, cpus=4, ram_gb=48),     # peak 29.1 GB on the card
     clean=dict(gpu_gb=0, cpus=1, ram_gb=2),
     score=dict(gpu_gb=0, cpus=16, ram_gb=32),
 )

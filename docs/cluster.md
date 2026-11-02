@@ -34,7 +34,7 @@ A job starts when its `after` jobs are done and its booking fits. List order dec
 
 - Card: the one with the most room. Room is `min(total - booked, free - booked by jobs under 2 minutes old)`, with `free` from `nvidia-smi`. Memory in use beyond the bookings counts as someone else's; a young job counts in full because it has not allocated yet. Several jobs share a card when their bookings allow it.
 - `CUDA_VISIBLE_DEVICES` of the job is the chosen card, empty for a CPU job. A mask already set on the runner (indices or UUIDs) is honoured: cards outside it are never used, so the runner can work inside a reservation of some cards.
-- CPU and RAM are bookkeeping against the budgets: jobs are not pinned, but `OMP_NUM_THREADS` and `MKL_NUM_THREADS` are set to the job's `cpus`.
+- CPU: a job is pinned to `cpus` cores of its own out of the budget's, and `OMP_NUM_THREADS` and `MKL_NUM_THREADS` are set to `cpus`. Libraries that size their thread pools from the cores a process may use then start that many threads, not one per core of the host: unpinned, 18 simulation stacks on a 132-core host ran into the host's process limit. `--cpus` cannot exceed the cores the runner may use. RAM is bookkeeping against its budget.
 
 ## Processes
 

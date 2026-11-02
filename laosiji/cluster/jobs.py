@@ -28,6 +28,7 @@ class Job:
     # State of this run, never read from the list.
     status: str = field(default="wait", init=False)      # wait, run, done, failed, blocked
     card: str = field(default="", init=False)
+    cores: list = field(default_factory=list, init=False)  # the cores the running try is pinned to
     tries: int = field(default=0, init=False)
     max_tries: int = field(default=2, init=False)        # 1 after a failure in an earlier run
     hours: float = field(default=0.0, init=False)
