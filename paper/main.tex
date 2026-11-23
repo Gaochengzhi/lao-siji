@@ -1,0 +1,69 @@
+% Lao Siji: Adapting openpilot to Closed-Loop End-to-End Driving in Neural Reconstruction (arXiv:2611.19922).
+% IEEE IV 2027 submission, IEEE conference template (IEEEtran.cls V1.8b, CTAN). Build: `make` in this folder (tectonic); see README.md.
+\documentclass[conference,letterpaper]{IEEEtran}
+\IEEEoverridecommandlockouts  % lets \thanks in the title through (IEEE bare_conf.tex)
+
+\usepackage{iftex}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\usepackage{cite}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xurl}  % URLs may break at any character: the long blog URL of one reference ran 46 pt into the margin (2026-11-14)
+% Chinese glyphs for the title footnote: xeCJK under XeTeX (tectonic), CJKutf8 under pdfLaTeX.
+\ifXeTeX
+  % CJK font shipped in papers/fonts/ (Noto Serif SC, OFL, GB2312 subset): no system font, builds on any machine.
+  \usepackage{xeCJK}\setCJKmainfont{NotoSerifSC-Regular-GB2312.otf}[Path=fonts/, AutoFakeBold=2.5, AutoFakeSlant=0.2]
+  % fontspec resets the text fonts; restore the IEEE Times / Helvetica / Courier look.
+  \setmainfont{texgyretermes}[Extension=.otf, UprightFont=*-regular, BoldFont=*-bold, ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+  \setsansfont{texgyreheros}[Extension=.otf, UprightFont=*-regular, BoldFont=*-bold, ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+  \setmonofont{texgyrecursor}[Extension=.otf, UprightFont=*-regular, BoldFont=*-bold, ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+  % Math in the Times design of the text (user, 2026-11-14: digits set in math mode were Computer Modern beside Times text digits).
+  \usepackage{unicode-math}\setmathfont{texgyretermes-math.otf}
+  \newcommand{\zh}[1]{#1}
+\else
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{textcomp}
+  \usepackage{CJKutf8}
+  \newcommand{\zh}[1]{\begin{CJK}{UTF8}{gbsn}#1\end{CJK}}
+\fi
+
+% \anonymoustrue gives the double-blind submission, \anonymousfalse the version with authors (as on arXiv).
+\newif\ifanonymous
+\anonymousfalse
+
+\makeatletter
+\renewcommand{\footnoterule}{\kern-3pt\hrule width 0.4\columnwidth height 0.4pt\kern 2.6pt}
+\makeatother
+
+\begin{document}
+
+% Series feature: the name carries a marked title footnote with a rule, as in the CVPR companion. IEEEtran's \thanks prints
+% no mark and no rule (IEEE first-page notes), so the mark is set by hand and a footnote rule is restored below.
+\title{Lao Siji\textsuperscript{*}\thanks{\textsuperscript{*}\emph{Lao Siji} (\zh{老司机}): Chinese slang for ``an experienced driver''.}: Adapting openpilot to Closed-Loop End-to-End Driving in Neural Reconstruction}
+
+\ifanonymous
+\author{\IEEEauthorblockN{Anonymous Authors}\IEEEauthorblockA{Paper under double-blind review}}
+\else
+\author{
+  \IEEEauthorblockN{Chengzhi Gao$^{1,\dagger}$, Yongzhi Liu$^{1}$, Jinchang Xu$^{1}$, Weichao Zhuang$^{1,\ddagger}$, Guodong Yin$^{1}$}
+  \IEEEauthorblockA{$^{1}$Southeast University \\
+  $^{\dagger}${\texttt{Gaochengzhi1999@gmail.com}} \qquad $^{\ddagger}${\texttt{wezhuang@seu.edu.cn}}}
+}
+\fi
+
+\maketitle
+
+\input{sections/abstract}
+\input{sections/intro}
+\input{sections/related}
+\input{sections/method}
+\input{sections/results}
+\input{sections/conclusion}
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

@@ -1,0 +1,153 @@
+\section{Experiments}
+\label{sec:exp}
+
+\begin{table*}[t]
+\centering
+\caption{Comparison with baselines on closed-loop benchmarks and NAVSIM.}
+\label{tab:main}
+\footnotesize
+\setlength{\tabcolsep}{3.6pt}\setlength{\fboxsep}{1.5pt}\setlength{\fboxrule}{0.4pt}
+\input{tables/main/main}\\[2pt]
+\begin{minipage}{\textwidth}
+\scriptsize NC: no collision; DAC: drivable-area compliance; TTC: time to collision; Rc: route completion. PDMS, EPDMS: the driving scores of NAVSIM~\cite{navsim} and of its second version~\cite{pseudosim}, on navtest. Best in bold, second best boxed; Lao Siji: three-seed means. $^{\dagger}$Trained on PAI-AV scenes. $^{\ddagger}$Training logs shared with 68 of the 100 Odyssey routes. $^{\star}$Fed target points from the recorded route. openpilot is unranked: it often stalls (Rc 0.217), which inflates NC and TTC.
+\end{minipage}
+\end{table*}
+
+\subsection{Setup}
+\label{sec:setup}
+\textbf{Benchmarks.}
+We evaluate in closed loop on AlpaSim~\cite{alpasim_challenge}, HUGSIM~\cite{hugsim}, and Odyssey~\cite{odyssey}, which render reconstructed real scenes along the trajectory of the policy, and in open loop on NAVSIM~\cite{navsim}.
+Closed-loop rollouts are collected in AlpaSim only, and all AlpaSim results are on the PAI-AV track of the challenge: 10\,Hz, with the other agents replaying the log.
+A rollout scores zero on an at-fault collision, on leaving the road, or on a lateral exit of 4\,m or more from the route corridor, and otherwise $\min(p/0.8,\,1)$, where $p$ is its progress relative to the log.
+The local exam has 433 scenes that are disjoint from the 719 training scenes, with one rollout per scene; we report the mean score, the zero-score scenes (zeros), and the zeros caused by an at-fault collision or by leaving the road (at-fault).
+The exam is our development set: the recipe, the serving rules, and the submitted seed were selected on it.
+The held-out test on AlpaSim is the private leaderboard of the challenge, which ranks entries by the Policy Capability Score (PCS), an item-response-theory estimate of policy ability~\cite{driveirt}.
+The other three benchmarks were not used for training or selection: HUGSIM (436 scenarios), the non-reactive Odyssey board (100 routes), and NAVSIM navtest; the overlaps of the training logs with Odyssey and NAVSIM are stated in Sec.~\ref{sec:main}.
+
+\textbf{Statistics.}
+Differences are paired per scene with 95\,\% bootstrap intervals; on the exam, a difference counts as resolved beyond 0.020 with three training seeds and beyond 0.034 with one, estimated from 34 reads of development checkpoints (standard deviation over training seeds 0.009).
+The recipe was built twice from the shipped weights, with three final seeds each, and the two builds agree ($+0.007$ $[-0.004, +0.017]$).
+Fig.~\ref{fig:ablation}(a) reads the first build, the only one with a read of every stage (final policy 0.914, 32.7 zeros); every other table and figure reads the second (0.907, 35.3 zeros; seeds 0.908, 0.912, 0.902), whose rollouts the arms of Fig.~\ref{fig:ablation}(b) reuse.
+
+\textbf{Baselines.}
+We compare against a representative open-source planner from each major family of end-to-end driving: UniAD~\cite{uniad} (modular, bird's-eye view), AutoVLA~\cite{autovla} (vision-language-action), DrivoR~\cite{drivor} (trajectory scoring), WA-JEPA~\cite{wa_jepa} (world model), and py123d\_garage~\cite{garage}, the TransFuser model that the challenge organizers post-train in AlpaSim.
+All run unchanged with their released weights; each is served the camera rig, frame timing, and ego state of its training data, resampled from the cameras of the benchmark.
+Our harness reproduces the published per-scene results of py123d\_garage to within $+0.014$ $[-0.009, +0.037]$.
+The shipped openpilot model runs through the serving stack of Lao Siji with its weights unchanged; as it has no route input, the navigation command of each closed-loop benchmark is fed as its turn desire.
+
+\textbf{Compute.}
+All GPU-hours are measured on NVIDIA RTX 6000D cards.
+Collection and training take about 36 GPU-hours for the whole chain (34 for a single final policy), evaluation excluded; the final training takes about one GPU-hour with a 41\,GB memory peak.
+The policy runs on a single NVIDIA RTX 3090 with a median latency of 42\,ms per frame and 1.3\,GiB of GPU memory.
+
+\subsection{Comparison with Baselines}
+\label{sec:main}
+\textbf{AlpaSim.}
+The checkpoint submitted to the challenge was trained with this recipe during its development and places among the top entries of the private leaderboard.
+The recipe as released, rebuilt from the shipped weights, is level with the submitted one on the local exam (a difference of $-0.004$, not resolved) and scores 0.907 over three seeds (Table~\ref{tab:main}).
+The rows separate by training in the simulator.
+The four planners that have not seen it, one from each family, fail at least half of the scenes, so their rows measure the domain gap as much as the planner.
+The shipped openpilot model fails more than half as well (0.377), and post-training lifts it to 0.907 through the same serving stack.
+Of the two models post-trained in these scenes, Lao Siji is $+0.133$ $[+0.095, +0.172]$ above py123d\_garage while training only 5\,\% of its own parameters, and has half as many at-fault zeros.
+Closed-loop training also changes the kind of failure (Table~\ref{tab:cause}): lateral zeros outnumber front collisions by 2.5 to 3.8 times in every model without it, and the two models with it bring them level (py123d\_garage 29 against 31, Lao Siji 16 against 15).
+
+\begin{table}[t]
+\centering
+\caption{Policy versus serving layer on the 433-scene AlpaSim exam.}
+\label{tab:serving}
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\resizebox{\linewidth}{!}{\input{tables/serving/serving}}\\[2pt]  % the stage names of block (a) make it 5 % too wide at \footnotesize
+\begin{minipage}{\linewidth}
+\scriptsize One read per cell (Lao Siji: seed 0); differences are paired with 95\,\% intervals. Raw plan: plan passed directly to the simulator controller; Plan speed: our layer without challenge rules, re-timed to the plan's speed profile; No lead limit: without challenge rules and $v_{\mathrm{lead}}$ (inapplicable to py123d\_garage, which has no lead output). $^{\circ}$As served by its authors.
+\end{minipage}
+\end{table}
+
+The lead over py123d\_garage is a lead of the served system (Table~\ref{tab:serving}).
+With its raw plan handed to the controller, Lao Siji is level with py123d\_garage as its authors serve it, and the two remain level under our layer without the lead limit (b); the layer itself neither helps nor hurts py123d\_garage (0.756 under our layer and 0.770 with the plan speed, against 0.774 under its own serving; neither difference is resolved).
+The lead thus comes with the lead limit, which needs a lead estimate: openpilot ships one and post-training preserves it, whereas py123d\_garage has no such output.
+The gain of closed-loop post-training does not depend on the layer (a): with the raw plan it is $+0.319$ $[+0.271, +0.369]$ over offline post-training, more than under the full layer ($+0.142$).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figs/ablation/ablation.pdf}
+\caption{Ablation on the AlpaSim exam (433 scenes in (a, b)). (a) Sequential build-up from the shipped weights (first build; one read per row; final: three seeds); dark grey shows the gain over the row above and hatched shows a decrease. (b) Single changes to the final training or serving layer (second build), paired with the same-seed final policy and grouped by outcome; shaded bands mark the comparison resolution (0.020 for three seeds, 0.034 for one), and filled bars exceed it. (c) Controlled pairs on earlier checkpoints (two seeds unless marked) with at-fault zeros (arm / control); filled bars have 95\,\% CIs excluding zero. Right bars in (a, b) show mean zero-score scenes per seed by cause. $^{\dagger}$One seed. $^{\ddagger}$431-scene exam (other rows in (c) use its 281-scene subset). $^{\S}$Original challenge scorer.}
+\label{fig:ablation}
+\end{figure*}
+
+\textbf{Zero-shot transfer (HUGSIM, Odyssey).}
+The gain of post-training carries over to benchmarks on which nothing was trained.
+On HUGSIM it lifts the shipped model from 0.182 to 0.460 (a paired difference of $+0.280$ $[+0.243, +0.317]$ on the 433 scenarios scored in every read), and the three leading models are not separated there (WA-JEPA 0.461, Lao Siji 0.460, py123d\_garage 0.457; the interval of one read is about $\pm 0.03$).
+The lift comes with route completion (Rc 0.217 to 0.535): the shipped model stalls short of the goal, and the post-trained policy drives the route.
+What is still missing shows in the sub-scores: the collision scores (NC, TTC) are about 0.02 below the best model, the drivable-area compliance 0.035.
+On Odyssey, post-training lifts the shipped model from 11.2 to 49.4 RouteDS, behind only py123d\_garage, which receives target points from the recorded route.
+Odyssey is not a clean zero-shot test for our policy: the nuPlan rollout round shares logs with 68 of its 100 routes.
+Relative to the baselines, the policy shows no advantage on these routes ($+1.4$ RouteDS), but with an interval of about $\pm 13$ an advantage cannot be excluded.
+
+\textbf{Open loop (NAVSIM).}
+The open-loop order differs from the closed-loop one.
+On NAVSIM, where the navigation command is the only route input, post-training raises the EPDMS of the shipped model from 80.5 to 88.7, which leaves Lao Siji and py123d\_garage behind AutoVLA, DrivoR, and WA-JEPA.
+On AlpaSim and Odyssey the two models post-trained in closed loop lead, and DrivoR, first in PDMS, is no better than third on the headline score of any closed-loop benchmark.
+With six models, two of them trained in the simulator of one benchmark, we report this as an observation and compute no rank statistic; NAVSIM is also in domain for the offline part of our recipe, whose human samples are its navtrain split.
+
+\subsection{Ablation Study}
+\label{sec:ablation}\label{sec:chain}\label{sec:carry}\label{sec:speed}\label{sec:nothelp}\label{sec:failure}
+This section asks which parts of the recipe contribute to the score, which do not, and in which scenes the gain appears.
+Fig.~\ref{fig:ablation} holds the ablations: panel (a) follows the training chain round by round (Sec.~\ref{sec:rollouts}), panel (b) changes one setting of the final training or of the serving layer and pairs each arm with the final policy of the same seeds, and panel (c) collects controlled pairs on earlier checkpoints for variants that the final recipe does not contain.
+The arms of (b) reuse the rollouts of the full recipe, so they measure the contribution of a component to the final training only.
+Fig.~\ref{fig:capability} splits the exam by what a scene asks of the driver.
+A difference within the resolution of its comparison (Sec.~\ref{sec:setup}) is reported as not resolved; in panel (c), whose pairs use other checkpoints and exam subsets, a difference counts as resolved when its 95\,\% interval excludes zero.
+
+\textbf{Effective components.}
+Six changes in panel (b) cost more than the resolution: three in the training samples and inputs, three in the serving layer.
+The five closed-loop rounds add $+0.142$ $[+0.107, +0.176]$ to offline post-training (a), most of it in the first two rounds; the three later rounds add $+0.027$ $[+0.006, +0.049]$ together, and the last round alone is not resolved ($-0.006$).
+The self-correction samples carry this gain: without them the final training loses $-0.117$ $[-0.145, -0.089]$, and its zero-score scenes return to the profile of offline post-training.
+Removing the perturbed samples costs $-0.063$ $[-0.091, -0.034]$ although every rollout remains.
+A possible reason is coverage, which we did not test: perturbations surround every logged frame, whereas rollouts hold only the states that an earlier policy reached.
+Emptying the route memory at inference costs $-0.042$ $[-0.066, -0.019]$, mainly through route exits (5 to 16 zeros).
+
+The largest effect is in the serving layer.
+Its three arms also drop the two challenge rules, which alone cost $-0.007$.
+Without the lead limit, the at-fault front collisions rise from 15 to 76 scenes and the score falls by $-0.150$ $[-0.185, -0.116]$.
+Serving the speed profile of the plan costs $-0.116$ $[-0.149, -0.085]$, and handing the raw plan to the controller costs $-0.122$ $[-0.157, -0.088]$ on one seed (Table~\ref{tab:serving}).
+These two arms are level in score, and the raw plan adds a loss of control: the car spins in 32 scenes, against 4 with the plan speed and none with the full layer.
+No training arm moves the front collisions, which stay between 12 and 18 scenes in every row of (a) and in every training arm of (b).
+Longitudinal safety therefore rests on the lead estimate of the shipped model and on the rule that uses it, and closed-loop post-training improves the lateral side.
+The recipe gives the policy no deceleration target, and whether braking can be learned in closed loop was not tested.
+The three serving arms also move the policy off the speeds at which its rollouts were collected.
+
+\textbf{Components without a resolved effect.}
+Six changes in panel (b) stay within the resolution.
+Removing the target-free samples from the final training changes the score by $-0.008$, and switching off their clearance loss by $-0.007$.
+On a policy trained without teacher targets, the same samples are worth $+0.111$ $[+0.070, +0.154]$, and switching their loss off takes most of this back (c): states reached by the policy help only when they are supervised.
+The clearance loss thus replaces the teacher where no target trajectory exists, and with teacher targets in the recipe its contribution falls within the resolution; the self-correction samples carry the same clearance penalties, which were not ablated.
+The two kinds also differ in the number of samples (273k against 41k) and in their share of a batch (9\,\% against 25\,\%), so these arms do not separate the kind of target from the amount of data.
+The head distillation on target-free samples, the entry step of these samples, the retention samples, and the two challenge-specific serving rules are within the resolution as well ($+0.007$, $+0.012$, $-0.005$, $-0.007$).
+We keep these components as released and make no claim for them; whether the retention samples keep the network without the adapter equal to the shipped model, which is their purpose, was not measured.
+
+\textbf{Variants that did not help.}
+Panel (c) also holds variants that were tried during development and left out of the recipe, most of them on one seed.
+Six of them take more or less supervision from the human log.
+Two are resolved: imitating the human logs of the training scenes directly costs $-0.071$ $[-0.124, -0.017]$, and removing a block of additional imitation samples gains $+0.033$ $[+0.014, +0.054]$.
+The other four are not resolved in score (the human pace as the speed target on either closed-loop kind, the human path as the lateral target, and a longer offline imitation), and each adds 3 to 18 at-fault zeros.
+The longer offline training has the best open-loop displacement error of its family and adds the most at-fault zeros.
+On a state that the human never visited, the log describes another position, another time, and another phase of the replayed traffic; the recipe takes one quantity from it, the lateral placement within the lane.
+A second self-correction round on top of the first is not resolved.
+A speed oracle did not help either: stopping and waiting exactly where and as long as the human did is not resolved, since the scorer reads no traffic lights and the replayed agents do not react~\cite{simnet}, so that a stop on time followed by a late launch is hit by a replayed follower.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figs/capability/capability.pdf}
+\caption{Capability profile on the 433-scene exam. Bars sum $1-\text{score}$ within each stratum for offline post-training and the final policy (three-seed mean). Right: gain in mean score ($\Delta$, bold when its 95\,\% paired CI excludes zero). $^{\dagger}n < 30$.}
+\label{fig:capability}
+\end{figure}
+
+\textbf{Capability by scenario.}
+Fig.~\ref{fig:capability} compares offline post-training with the final policy within each type of scene; the tags come from the human log and the lane map alone.
+The gain is largest in turns ($+0.30$ for left turns, $+0.38$ for right turns), where the route exits fall from 21 to 3 scenes and the off-road ends from 14 to 6.
+Lane changes gain $+0.23$, and urban lane following and highway cruising reach 0.96.
+Turns nevertheless remain the weakest scenes: left turns are the lowest of the eight strata (0.72), and the 80 turn scenes hold half of the score that the final policy loses.
+The same profile appears zero-shot on HUGSIM: on the 215 scenarios whose route has neither a junction turn nor a bend, the policy scores 0.504 against 0.484 and 0.420 for the other two leading models, and at turns its drivable-area compliance is 0.84 against 0.88 to 0.95.
+Scenes with crossing traffic ($+0.06$) and starts at a stop line ($+0.05$) show no resolved gain, and the at-fault front collisions of the whole exam stay at 15 scenes per seed.
+Over three seeds the final policy has 44 at-fault front collisions: it hits crossing or oncoming traffic in left turns (9 of 10), crossing traffic at stops and at starts from a stop line (8 of 12), and standing vehicles in right turns (7 of 12).
+In 31 of the 35 collisions for which the human timing is known, the policy is ahead of the human, by 2.0\,s in the median; the pace rule of the teacher and the speed floor of the serving layer may contribute to this lead, and no arm removes them alone.

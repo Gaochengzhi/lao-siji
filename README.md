@@ -1,16 +1,17 @@
 <div align="center">
 
-<img src="https://img.shields.io/badge/AlpaSim_E2E_Closed_Loop_Challenge_2026-Leading_entry,_PAI--AV_track-76b900?style=for-the-badge" alt="Leading entry, PAI-AV track, AlpaSim E2E Closed Loop Challenge 2026">
+<img src="https://img.shields.io/badge/AlpaSim_E2E_Closed_Loop_Challenge_2026-3rd_place,_PAI--AV_track-76b900?style=for-the-badge" alt="3rd place, PAI-AV track, AlpaSim E2E Closed Loop Challenge 2026">
+<a href="https://arxiv.org/abs/2611.19922"><img src="https://img.shields.io/badge/arXiv-2611.19922-b31b1b?style=for-the-badge" alt="arXiv 2611.19922"></a>
 
 <h1>Lao Siji (老司机)</h1>
 
-<h3>Closed-loop post-training of a production end-to-end driving model</h3>
+<h3>Adapting openpilot to Closed-Loop End-to-End Driving in Neural Reconstruction</h3>
 
-Chengzhi Gao, Yongzhi Liu, Weichao Zhuang, Jinchang Xu, Fengwei Dong, Ziwei Wang, Keke Geng, Guodong Yin
+Chengzhi Gao, Yongzhi Liu, Jinchang Xu, Weichao Zhuang, Guodong Yin
 
-Southeast University, Team Lao Siji
+Southeast University
 
-<a href="assets/laosiji_report.pdf"><b>Report</b></a> &nbsp;|&nbsp; <a href="AGENTS.md"><b>Reproduction</b></a> &nbsp;|&nbsp; <a href="https://huggingface.co/spaces/nvidia/AlpasimE2EClosedLoopChallenge2026"><b>Challenge page</b></a>
+<a href="https://arxiv.org/abs/2611.19922"><b>Paper</b></a> &nbsp;|&nbsp; <a href="paper/"><b>Paper source</b></a> &nbsp;|&nbsp; <a href="assets/laosiji_report.pdf"><b>Challenge report</b></a> &nbsp;|&nbsp; <a href="AGENTS.md"><b>Reproduction</b></a> &nbsp;|&nbsp; <a href="https://huggingface.co/spaces/nvidia/AlpasimE2EClosedLoopChallenge2026"><b>Challenge page</b></a>
 
 </div>
 
@@ -18,13 +19,17 @@ Southeast University, Team Lao Siji
   <img src="assets/overview.png" width="100%" alt="System overview: frozen vision encoder, post-trained policy layers, input adapter and route memory, serving layer, AlpaSim rollouts returning to the training data">
 </p>
 
+This repository holds the full training and serving chain of our AlpaSim E2E Closed Loop Challenge 2026 entry (third place, PAI-AV track) and the source of the paper that describes it, submitted to IEEE IV 2027.
+
 ## Result
 
-| PAI-AV private leaderboard, Harmonizer off | PCS [95 %] | mean scene score | km between at-fault incidents |
-|:--|--:|--:|--:|
-| last read, 2026-11-01 | 2505 [2432, 2578] | 0.788 | 0.73 |
+Final standing, PAI-AV track, AlpaSim E2E Closed Loop Challenge 2026: **3rd place**.
 
-The five leading entries are statistically tied: their intervals overlap and each one's rank interval reaches 1. Final runs are not announced yet, so no final standing is claimed.
+| PAI-AV final leaderboard | PCS [95 %] | rank interval | mean scene score | km between at-fault incidents |
+|:--|--:|--:|--:|--:|
+| Lao Siji (submitted 2026-10-31) | 2544 [2468, 2620] | 3-8 | 0.788 | 0.735 |
+
+The PCS interval and the rank interval are the leaderboard's own.
 
 A second full build from this code, run end to end through the repository's own job runner (`laosiji.cluster`, 197 of 197 jobs, none failed), then read on the 433-scene exam (Harmonizer off, pinned scorer, three final seeds):
 
@@ -38,9 +43,9 @@ Paired per scene, rerun minus first build: -0.0066 [-0.0171, +0.0040] on 433 sce
 
 ## Idea
 
-Keep the shipped openpilot model and its frozen vision encoder, and post-train only its policy layers plus a small input adapter and route memory, about 5 % of the parameters. Training mixes human logs with the policy's own closed-loop rollouts in AlpaSim, relabeled by a lane-return teacher or constrained by road and agent clearance terms. A rule-based serving layer handles speed and tracking. The report has the details.
+Keep the shipped openpilot model and its frozen vision encoder, and post-train only its policy layers plus a small input adapter and route memory, about 5 % of the parameters. Training mixes human logs with the policy's own closed-loop rollouts in AlpaSim, relabeled by a lane-return teacher or constrained by road and agent clearance terms. A rule-based serving layer handles speed and tracking. The [paper](https://arxiv.org/abs/2611.19922) and the challenge report have the details.
 
-This repository is code only: no weights, rollouts or derived data. The whole chain was rebuilt from it twice on one server, the second time through its own job runner; [AGENTS.md](AGENTS.md#what-was-run) says what ran and what was tested only on small slices.
+This repository holds code and the paper source: no weights or rollouts; the only derived data are the per-scene scores and figure inputs under `paper/`. The whole chain was rebuilt from it twice on one server, the second time through its own job runner; [AGENTS.md](AGENTS.md#what-was-run) says what ran and what was tested only on small slices.
 
 ## Requirements
 
@@ -127,10 +132,25 @@ scripts/
   eval/      exam reads, scoring, paired comparison
 manifests/   scene lists, pins, expected file sizes
 docker/      driver image
-report/      technical report source and figures
+report/      challenge technical report source and figures
+paper/       paper source (arXiv 2611.19922): LaTeX, figure and table scripts with their data
 docs/        setup, layout, rollout, serving, exam, job runner
 tests/       recipe and job runner checks
 assets/      figures and the report PDF for this page
+```
+
+## Citation
+
+```bibtex
+@misc{gao2026laosijiadaptingopenpilot,
+      title={Lao Siji: Adapting openpilot to Closed-Loop End-to-End Driving in Neural Reconstruction},
+      author={Chengzhi Gao and Yongzhi Liu and Jinchang Xu and Weichao Zhuang and Guodong Yin},
+      year={2026},
+      eprint={2611.19922},
+      archivePrefix={arXiv},
+      primaryClass={cs.RO},
+      url={https://arxiv.org/abs/2611.19922},
+}
 ```
 
 ## Licence

@@ -1,0 +1,16 @@
+\begin{tabular}{@{}l rrr rrrrr r rr@{}}
+\toprule
+Model & \multicolumn{3}{c}{AlpaSim PAI-AV} & \multicolumn{5}{c}{HUGSIM} & \multicolumn{1}{c}{Odyssey} & \multicolumn{2}{c}{NAVSIM} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-9}\cmidrule(lr){10-10}\cmidrule(lr){11-12}
+ & Score\,$\uparrow$ & Zeros\,$\downarrow$ & At-fault\,$\downarrow$ & NC\,$\uparrow$ & DAC\,$\uparrow$ & TTC\,$\uparrow$ & Rc\,$\uparrow$ & HD-Score\,$\uparrow$ & RouteDS\,$\uparrow$ & PDMS\,$\uparrow$ & EPDMS\,$\uparrow$ \\
+\midrule
+UniAD~\cite{uniad} & 0.119 & 349 & 238 & 0.629 & 0.923 & 0.473 & 0.493 & 0.327 & 4.6 & -- & -- \\
+AutoVLA~\cite{autovla} & 0.185 & 299 & 196 & 0.630 & 0.952 & 0.542 & 0.392 & 0.280 & 13.6 & 89.5 & 89.2 \\
+DrivoR~\cite{drivor} & 0.349 & 217 & 142 & 0.584 & 0.954 & 0.503 & 0.455 & 0.322 & 24.4 & \textbf{93.7} & \fbox{90.1} \\
+WA-JEPA~\cite{wa_jepa} & 0.331 & 245 & 124 & \fbox{0.779} & \fbox{0.961} & 0.718 & \textbf{0.539} & \textbf{0.461} & 36.2 & \fbox{91.7} & \textbf{91.7} \\
+\midrule
+py123d\_garage$^{\star\dagger}$~\cite{garage} & \fbox{0.774} & \fbox{63} & \fbox{60} & \textbf{0.793} & \textbf{0.962} & \textbf{0.743} & 0.522 & 0.457 & \textbf{55.2} & 88.6 & 88.6 \\
+openpilot~\cite{openpilot} & 0.377 & 247 & 127 & 0.819 & 0.880 & 0.792 & 0.217 & 0.182 & 11.2 & 82.0 & 80.5 \\
+Lao Siji$^{\dagger\ddagger}$ (ours) & \textbf{0.907} & \textbf{35.3} & \textbf{29.7} & 0.771 & 0.927 & \fbox{0.724} & \fbox{0.535} & \fbox{0.460} & \fbox{49.4} & 88.5 & 88.7 \\
+\bottomrule
+\end{tabular}

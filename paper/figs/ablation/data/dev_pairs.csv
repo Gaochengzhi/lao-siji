@@ -1,0 +1,12 @@
+id,group,label,d,lo,hi,seeds,af_arm,af_ctrl,scorer,exam,n,kind,source
+tf_added,No teacher,Target-free samples added,0.1114,0.0698,0.1538,2,22.5000,49.0000,new,281,279,recomputed,tables/controls/data/stats.csv row a3
+tf_no_loss,No teacher,… without their clearance loss,-0.0858,-0.1277,-0.0450,1,33.0000,16.0000,new,281,281,recomputed,tables/controls/data/stats.csv row a7
+pace_sc,Targets from the human log,"Human pace, self-correction samples",-0.0247,-0.0507,0.0001,1,35.0000,24.0000,new,431,431,recomputed,tables/controls/data/stats.csv row b7
+pace_tf,Targets from the human log,"Human pace, target-free samples",-0.0089,-0.0289,0.0106,1,27.0000,23.0000,new,431,431,recomputed,tables/controls/data/stats.csv row b5
+human_path,Targets from the human log,Path held to the human path,-0.0120,-0.0368,0.0125,1,27.0000,24.0000,new,431,432,recomputed,tables/controls/data/stats.csv row b6
+n2a,Targets from the human log,PAI-AV human logs imitated,-0.0709,-0.1244,-0.0172,1,37.0000,23.0000,new,281,281,recomputed,tables/datamix/data/pai_human_per_scene.csv (NT1N2A-F-s0 - NT1N1-F-s0; results.md table 2b row N2a)
+offline_long,Targets from the human log,Longer offline training (19.5k steps),-0.0373,-0.0820,0.0079,1,49.0000,31.0000,new,281,281,recomputed,tables/controls/data/stats.csv row c3
+imit_removed,Targets from the human log,Extra imitation samples removed,0.0332,0.0138,0.0542,2,16.5000,25.0000,old,281,279,recomputed,tables/controls/data/stats.csv row c6
+oracle_a,Speed,Stop-and-wait oracle,-0.0065,-0.0240,0.0110,1,,,new,281,281,recorded,"record/chain.md R42, arm A (stop lines, signals, stop signs)"
+oracle_al,Speed,… with the human's launch,0.0028,-0.0099,0.0167,1,,,new,281,280,recorded,"record/chain.md R42, arm AL (A with the human's launch)"
+sc_second,More data,Second self-correction round,0.0093,-0.0119,0.0311,2,20.5000,21.5000,new,281,280,recomputed,tables/controls/data/stats.csv row c1

@@ -1,0 +1,11 @@
+\section{Related Work}
+\label{sec:related}
+
+Most post-training methods for end-to-end driving operate on logged states: Hydra-MDP~\cite{hydramdp} and DrivoR~\cite{drivor} distill rule-based trajectory scores into the planner, and AutoVLA~\cite{autovla} and Alpamayo-R1~\cite{alpamayo_r1} use trajectory scores as rewards for reinforcement fine-tuning.
+Training on the states reached by the policy itself follows two paradigms.
+Online reinforcement learning runs on privileged state inputs (GigaFlow~\cite{gigaflow}, CaRL~\cite{carl}) or on camera input in reconstructed scenes (RAD~\cite{rad}, AlpaGym~\cite{alpagym}) and requires large rollout budgets.
+Dataset aggregation (DAgger)~\cite{dagger} and privileged distillation~\cite{lbc,roach} let an expert teacher label the states visited by the student.
+
+Three recent methods are closest to ours.
+RoaD~\cite{road} guides the rollouts of the policy toward the logged human trajectory, OPTED~\cite{opted} labels the states of a frozen-backbone student with a reinforcement-learning teacher in AlpaSim, and DriveZero~\cite{drivezero} distills such a teacher into a camera policy on logged frames, but none of them had released runnable code and weights at the time of submission.
+All three supervise a complete trajectory, speed included, and report the pipeline as a whole; we supervise the lateral path, give no deceleration target, and ablate the components of the recipe one at a time.

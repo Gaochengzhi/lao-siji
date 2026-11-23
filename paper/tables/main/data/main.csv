@@ -1,0 +1,8 @@
+model,label,pai_score,pai_zeros,pai_af,hug_nc,hug_dac,hug_ttc,hug_rc,hug_hd,ody_sdc,ody_routeds,nav_pdms,nav_epdms,pai_str,pai_turn,hug_turn,ody_str,ody_turn
+uniad,UniAD~\cite{uniad},0.119,349,238,0.629,0.923,0.473,0.493,0.327,28.0,4.63,,,45,4.3,37.8,54,10.2
+autovla,AutoVLA~\cite{autovla},0.185,299,196,0.630,0.952,0.542,0.392,0.280,43.0,13.63,89.53,89.24,65,18.6,10.2,67,11.0
+drivor,DrivoR~\cite{drivor},0.349,217,142,0.584,0.954,0.503,0.455,0.322,59.0,24.39,93.69,90.06,72,13.2,46.8,87,40.0
+wa_jepa,WA-JEPA~\cite{wa_jepa},0.331,245,124,0.779,0.961,0.718,0.539,0.461,54.0,36.22,91.70,91.71,82,8.9,67.8,90,31.3
+garage,py123d\_garage$^{\star\dagger}$~\cite{garage},0.774,63,60,0.793,0.962,0.743,0.522,0.457,97.0,55.20,88.55,88.56,94,54.2,44.2,90,39.4
+openpilot,openpilot~\cite{openpilot},0.377,247,127,0.819,0.880,0.792,0.217,0.182,37.0,11.15,81.96,80.51,,,,,
+ours,Lao Siji$^{\dagger\ddagger}$ (ours),0.907,35.3,29.7,0.771,0.927,0.724,0.535,0.460,94.0,49.37,88.46,88.68,98,75.9,32.0,91,56.6

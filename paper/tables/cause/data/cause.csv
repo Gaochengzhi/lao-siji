@@ -1,0 +1,10 @@
+model,label,offroad,route,front,other,zeros,group
+uniad,UniAD~\cite{uniad},162,74,65,48,349,zs
+autovla,AutoVLA~\cite{autovla},137,52,50,60,299,zs
+drivor,DrivoR~\cite{drivor},81,59,55,22,217,zs
+wa_jepa,WA-JEPA~\cite{wa_jepa},80,47,36,82,245,zs
+shipped,openpilot~\cite{openpilot},77,55,38,77,247,zs
+offline,\quad after offline post-training,30,26,15,20,91,zs
+garage,py123d\_garage~\cite{garage},27,2,31,3,63,cl
+final,Lao Siji (ours),12.0,4.3,14.7,4.3,35.3,cl
+nolead,\quad w/o lead limit,12.0,7.0,76.3,7.7,103.0,cl

@@ -1,0 +1,16 @@
+\begin{tabular}{@{}lccc@{}}
+\toprule
+(a) Policy & Raw plan & Full layer & Full $-$ raw \\
+\midrule
+openpilot & 0.245 & 0.377 & $+0.132$\,{\scriptsize$[+0.089, +0.176]$} \\
+\quad after offline post-training & 0.466 & 0.766 & $+0.300$\,{\scriptsize$[+0.256, +0.346]$} \\
+Lao Siji (final release) & 0.785 & 0.908 & $+0.122$\,{\scriptsize$[+0.088, +0.157]$} \\
+\midrule
+(b) Serving & Lao Siji & py123d\_garage & Difference \\
+\midrule
+Raw plan & 0.785 & 0.774$^{\circ}$ & $+0.011$\,{\scriptsize$[-0.035, +0.058]$} \\
+Plan speed & 0.790 & 0.770 & $+0.020$\,{\scriptsize$[-0.027, +0.067]$} \\
+No lead limit & 0.763 & 0.756 & $+0.006$\,{\scriptsize$[-0.036, +0.050]$} \\
+Full layer & 0.908 & n/a & -- \\
+\bottomrule
+\end{tabular}

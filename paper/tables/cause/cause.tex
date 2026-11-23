@@ -1,0 +1,18 @@
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Model & Lateral & Longitudinal & Other & Zeros \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{Not trained in closed loop}} \\
+UniAD~\cite{uniad} & 236\,{\scriptsize(68\%)} & 65\,{\scriptsize(19\%)} & 48\,{\scriptsize(14\%)} & 349 \\
+AutoVLA~\cite{autovla} & 189\,{\scriptsize(63\%)} & 50\,{\scriptsize(17\%)} & 60\,{\scriptsize(20\%)} & 299 \\
+DrivoR~\cite{drivor} & 140\,{\scriptsize(65\%)} & 55\,{\scriptsize(25\%)} & 22\,{\scriptsize(10\%)} & 217 \\
+WA-JEPA~\cite{wa_jepa} & 127\,{\scriptsize(52\%)} & 36\,{\scriptsize(15\%)} & 82\,{\scriptsize(33\%)} & 245 \\
+openpilot~\cite{openpilot} & 132\,{\scriptsize(53\%)} & 38\,{\scriptsize(15\%)} & 77\,{\scriptsize(31\%)} & 247 \\
+\quad after offline post-training & 56\,{\scriptsize(62\%)} & 15\,{\scriptsize(16\%)} & 20\,{\scriptsize(22\%)} & 91 \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{Post-trained in closed loop}} \\
+py123d\_garage~\cite{garage} & 29\,{\scriptsize(46\%)} & 31\,{\scriptsize(49\%)} & 3\,{\scriptsize(5\%)} & 63 \\
+Lao Siji (ours) & 16\,{\scriptsize(46\%)} & 15\,{\scriptsize(42\%)} & 4\,{\scriptsize(12\%)} & 35 \\
+\quad w/o lead limit & 19\,{\scriptsize(18\%)} & 76\,{\scriptsize(74\%)} & 8\,{\scriptsize(7\%)} & 103 \\
+\bottomrule
+\end{tabular}

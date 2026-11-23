@@ -1,0 +1,16 @@
+/main.pdf
+*.aux
+*.bbl
+*.blg
+*.log
+*.out
+*.synctex.gz
+__pycache__/
+.venv/
+figs/*/*.png
+figs/main/main.svg
+figs/main/main_editable.svg
+figs/main/main_data.csv
+figs/main/main_route.csv
+# figure inputs (the repository root ignores *.npz)
+!figs/*/data/*.npz

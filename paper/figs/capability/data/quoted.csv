@@ -1,0 +1,26 @@
+item,second,first
+turn_left: gain [95 % CI],"+0.298 [+0.153, +0.448]","+0.267 [+0.110, +0.418]"
+turn_left: start -> final,0.421 -> 0.719,0.457 -> 0.724
+turn_right: gain [95 % CI],"+0.382 [+0.215, +0.541]","+0.442 [+0.270, +0.599]"
+turn_right: start -> final,0.395 -> 0.777,0.370 -> 0.812
+lane_change: gain [95 % CI],"+0.226 [+0.094, +0.373]","+0.200 [+0.055, +0.356]"
+lane_change: start -> final,0.642 -> 0.868,0.635 -> 0.835
+launch_line: gain [95 % CI],"+0.051 [-0.063, +0.172]","+0.064 [-0.078, +0.212]"
+launch_line: start -> final,0.837 -> 0.887,0.796 -> 0.859
+crossing: gain [95 % CI],"+0.059 [-0.022, +0.176]","+0.036 [-0.076, +0.167]"
+crossing: start -> final,0.659 -> 0.717,0.687 -> 0.723
+all: gain [95 % CI],"+0.141 [+0.108, +0.177]","+0.142 [+0.107, +0.176]"
+all: start -> final,0.766 -> 0.907,0.772 -> 0.914
+cruise: final,0.964,0.973
+highway: final,0.963,0.973
+stop: final,0.949,0.970
+lowest stratum at the end,turn_left 0.719,turn_left 0.724
+largest gain,"turn_right, turn_left","turn_right, turn_left"
+turns (80): route-exit zeros start -> final per seed,21 -> 4 / 1 / 5,21 -> 3 / 3 / 3
+turns (80): off-road zeros start -> final per seed,14 -> 5 / 6 / 8,13 -> 4 / 6 / 8
+"turns: start leaves route or road, final > 0 in all seeds",21 of 35,21 of 34
+turns: share of the final lost score,0.503,0.500
+"final zeros per seed, turns / all",18 / 18 / 19 ; 36 / 33 / 37,17 / 16 / 18 ; 30 / 36 / 32
+"at-fault front, start -> final per seed (all scenes)",15 -> 16 / 15 / 13,15 -> 15 / 17 / 13
+front-collision turnover,"44 final episodes: start front 20, start route or road 12, start full score 6; 45 start episodes (x seeds), full score at the end 21","45 final episodes: start front 22, start route or road 12, start full score 7; 45 start episodes (x seeds), full score at the end 21"
+front partners (second build final only),"44 episodes; left crossing or oncoming 9 of 10; start at a line and stop crossing 8 of 12; right standing 7 of 12; ahead of the human 31 of 35, median 2.0 s ahead",

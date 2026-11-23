@@ -1,0 +1,12 @@
+\section{Limitations and Conclusion}
+\label{sec:conclusion}
+
+\textbf{Limitations.}
+The recipe supervises the lateral path only, so it teaches the policy neither to interact with other traffic nor to brake hard in edge cases.
+From offline post-training to the final policy, the at-fault front collisions stay at 15 scenes, those in scenes with pedestrians near the path at 5 to 6, and the at-fault side collisions at 3; longitudinal safety rests on the lead estimate of the shipped model and a rule (Sec.~\ref{sec:speed}).
+The exam is a development set, several ablations rest on a single seed, and the encoder was never unfrozen in closed loop (open-loop pilots on NAVSIM gained at most 0.17 EPDMS).
+
+\textbf{Conclusion.}
+A production driving model can be adapted to closed-loop route following by post-training 5\,\% of its parameters in reconstructed scenes, with about 34 GPU-hours of rollouts and training and a final training of one GPU-hour.
+The gain comes from lateral corrective rollouts; longer training and human-log targets add nothing that the exam resolves, and braking remains with the shipped model.
+Future work will analyze the remaining failure cases and explore whether post-training can also add specific abilities, such as yielding to crossing traffic and emergency braking.

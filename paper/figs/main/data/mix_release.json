@@ -1,0 +1,24 @@
+{
+ "source": "lao-siji (release recipe): AGENTS.md section 'What was run' (stage 2 outputs 103 288 navtrain + 69 572 yaw-rate rows; 'Rows of the pools' of the first full build: nuplan 17 756, sweep1 87 129, sweep2 93 302, sweep3 23 188, sweep4 92 992), docs/rollout.md (pool kinds: nuplan, sweep3 hinge = target-free; sweep1, sweep2, sweep4 relabeled = self-correction), configs/recipe.toml and laosiji/train/store.py class Draws (rows per batch). Pool row counts are those of the first full build.",
+ "distinct_samples": {
+  "human": 103288,
+  "retention": 0,
+  "perturbed": 69572,
+  "self_correction": {"sweep1": 87129, "sweep2": 93302, "sweep4": 92992},
+  "target_free_nuplan": {"nuplan": 17756},
+  "target_free_pai": {"sweep3": 23188}
+ },
+ "retention_note": "retention rows are human (navtrain) rows drawn with the anchor bit; they have no samples of their own",
+ "recipe": {
+  "batch": 128,
+  "yaw_rate_rows": 13,
+  "hinge_rows": 32,
+  "hinge_parts": 2,
+  "hinge_from": 10000,
+  "relabeled_rows_min": 8,
+  "relabeled_rows_per_part": 4,
+  "relabeled_parts": 3,
+  "anchor_share": 0.25,
+  "steps_with_pools": 19500
+ }
+}

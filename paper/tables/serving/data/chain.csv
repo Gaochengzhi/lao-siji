@@ -1,0 +1,4 @@
+policy,label,raw,full,d,lo,hi
+shipped,openpilot,0.2445,0.3766,0.132,0.089,0.176
+offline,\quad after offline post-training,0.4659,0.7658,0.300,0.256,0.346
+final,Lao Siji (final release),0.7852,0.9076,0.122,0.088,0.157

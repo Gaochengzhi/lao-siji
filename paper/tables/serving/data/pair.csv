@@ -1,0 +1,5 @@
+serving,label,ours,garage,d,lo,hi,note
+raw,Raw plan,0.7852,0.7739,0.011,-0.035,0.058,client
+plan_speed,Plan speed,0.7902,0.7701,0.020,-0.027,0.067,
+no_lead,No lead limit,0.7626,0.7563,0.006,-0.036,0.050,
+full,Full layer,0.9076,,,,,

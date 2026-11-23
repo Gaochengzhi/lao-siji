@@ -1,0 +1,46 @@
+{
+ "scene": "2021.09.16.14.39.34_veh-42_00297_00935-e9cfc98fdc09590a",
+ "rollout": "bee85306-c870-11f1-b53f-1bd9ad933bee",
+ "model": "SimScale DiffusionDrive sample (diffusiondrive_sim_navhard.ckpt), OTHERS-TURN rerun at 18 decisions",
+ "turn_deg": 89.746352669491,
+ "kz": 14,
+ "t_zero_s": 7.017,
+ "metrics": {
+  "collision_at_fault": 0.0,
+  "offroad": 1.0,
+  "left_corridor_laterally": 0.0
+ },
+ "cam_k": 6,
+ "cal": {
+  "t": [
+   1.65277238,
+   -0.00727629,
+   1.50566754
+  ],
+  "q": [
+   -0.4909512705383548,
+   0.5107775133919819,
+   -0.5008766479792228,
+   0.4971878571314654
+  ],
+  "f": [
+   387.9570125,
+   393.0187625
+  ],
+  "c": [
+   240.0,
+   140.0
+  ]
+ },
+ "e05_max_to_zero": 0.1989607484713683,
+ "e05_median_to_zero": 0.08464449818201908,
+ "off_at_zero": 2.9319024284523225,
+ "tip_at_zero": 0.08738659003818464,
+ "all24": {
+  "n": 24,
+  "median_e05": 0.1267725664953624,
+  "median_off_at_zero": 3.7586626190206767,
+  "zeros": 24,
+  "completed": 0
+ }
+}

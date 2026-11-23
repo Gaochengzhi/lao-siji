@@ -1,0 +1,34 @@
+\section{Introduction}
+\label{sec:intro}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{figs/main/main.pdf}
+\caption{Overview of Lao Siji. (a) Post-training adapter and policy layers with a frozen openpilot vision encoder; states reached in AlpaSim rollouts return to the training data (dashed), with a self-correction target from a map teacher or with no target and the body-extent loss alone. (b) Route memory extends the route message to the ego vehicle (offsets exaggerated for illustration). (c) Two-stage post-training: composition of the collected samples and of a batch of 128 samples; Stage 2 adds the target-free samples.}
+\label{fig:system}
+\end{figure*}
+
+Since UniAD~\cite{uniad} established the paradigm of jointly optimizing perception, prediction, and planning in an end-to-end framework, the field has expanded along several major directions, including trajectory-scoring planners~\cite{hydramdp,drivor}, vision-language-action models~\cite{autovla,alpamayo_r1}, and world-model-based planners~\cite{epona,wa_jepa}. Across these lines, most recent approaches pair a general-purpose vision backbone with a driving head and train over weeks on multi-GPU clusters~\cite{epona,vavam}, imposing a steep compute barrier for resource-constrained groups.
+
+Alongside this compute cost, research has centered on model architecture while leaving data curation and post-training far less explored~\cite{codevilla2019,hiddenbiases_data,lead}. Although complex designs have pushed scores on open-loop benchmarks such as NAVSIM~\cite{navsim} near human performance~\cite{drivor}, these scores reflect closed-loop driving capability only weakly (Table~\ref{tab:main}). Photorealistic closed-loop simulators built on neural scene reconstruction, such as HUGSIM~\cite{hugsim}, AlpaSim~\cite{alpasim}, and Odyssey~\cite{odyssey}, help close this gap.
+
+We study closed-loop post-training in the 2026 NVIDIA AlpaSim End-to-End Driving Challenge~\cite{alpasim_challenge}.
+Our solution builds on openpilot~\cite{openpilot}, an open-source L2 driver-assistance model with a front-camera encoder pre-trained on large-scale real-world driving data.
+The model keeps its lane and follows a lead vehicle but cannot turn at intersections; before closed-loop training, lateral failures outnumber front collisions by 2.5 to 3.8 times (Table~\ref{tab:cause}).
+The closed-loop supervision therefore targets the lateral path only.
+The vision encoder is frozen, and 5\,\% of the parameters are trained on rollouts in neural-reconstructed scenes.
+Following dataset aggregation (DAgger)~\cite{dagger}, a privileged map teacher corrects the lateral path on the states the policy reaches, and a body-extent loss enforces road and obstacle clearance where the teacher gives no target.
+Speed remains with the lead-vehicle estimate of the shipped model behind a rule-based layer.
+
+Ablations attribute the gain to the lateral self-correction samples; without them, the policy falls back close to the level of offline post-training.
+The clearance loss improves a policy trained without a teacher but adds no measurable gain once teacher targets are present.
+Longer training and human-log targets yield no resolved gain.
+The resulting policy, \emph{Lao Siji}, places among the top entries of the challenge, ahead of most entries built on foundation models, with a final training stage of about one GPU-hour on a single NVIDIA RTX 6000D.
+Without further training, it is among the leading methods on HUGSIM~\cite{hugsim} and Odyssey~\cite{odyssey} and raises the NAVSIM~\cite{navsim} EPDMS of the shipped model from 80.5 to 88.7.
+
+Our contributions are as follows:
+\begin{enumerate}
+  \item We present a compute-efficient post-training recipe that adapts a production L2 model into a competitive end-to-end driving policy with strong cross-benchmark transfer, without training a vision stack from scratch (Sec.~\ref{sec:method}).
+  \item We conduct a systematic ablation across closed-loop states, supervisory signals, and the serving layer, isolating each component's strengths, redundancies, and boundaries between learned planning and inherited control (Sec.~\ref{sec:main} and~\ref{sec:ablation}).
+  \item We document negative results across data selection, rollout scaling, and training duration to inform post-training design under compute constraints (Sec.~\ref{sec:nothelp}).
+\end{enumerate}

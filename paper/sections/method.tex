@@ -1,0 +1,130 @@
+\section{Method}
+\label{sec:method}
+
+Lao Siji extends a shipped driving model with navigation inputs and post-trains it in reconstructed scenes by dataset aggregation (DAgger)~\cite{dagger} (Fig.~\ref{fig:system}).
+The longitudinal control of the shipped model is in production use on the road, and lateral failures are the main source of zero-score scenes before closed-loop training (Table~\ref{tab:cause}).
+We therefore supervise only the lateral path and the clearance of the vehicle on the states the policy reaches (Sec.~\ref{sec:priv}) and retain the skills of the shipped model with dedicated samples (Sec.~\ref{sec:mix}).
+
+\subsection{Base Model and Adapter}
+\label{sec:frozen}\label{sec:route}
+We build upon openpilot Cinque~\cite{openpilot}, a production L2 driving model (Fig.~\ref{fig:system}(a)).
+It consists of a frozen vision encoder (352.9M parameters), a post-trained temporal transformer with a plan head (16.2M), and auxiliary frozen output heads (12.5M, including lead-vehicle estimation for adaptive cruise control).
+Since the base model accepts no route, we introduce an adapter that injects the ego state (velocity, acceleration, past four poses, and turn command) and navigation route into the vision tokens.
+
+The input is eight frame pairs 0.2\,s apart, and the encoder emits 32 tokens of width 512 per pair.
+The adapter comprises two transformer-decoder branches of identical design: 32 learned queries attend to branch input tokens via a two-layer decoder, and a linear projection yields a $32{\times}512$ bias that is added to these tokens one to one.
+The ego branch (2.5M parameters, width 256) processes four tokens embedded from the ego state via an MLP.
+The route branch (0.6M parameters, width 128) processes an ego token and up to 40 route waypoints, each embedded with learned positional encodings.
+Both linear output layers are zero-initialized, ensuring post-training begins strictly from the base model's original distribution.
+Waypoints are drawn from a parameter-free route memory that accumulates incoming messages (each covering about 42 to 80\,m ahead), tracks ego displacement, and provides points from 6\,m behind to 72\,m ahead of the car (Fig.~\ref{fig:system}(b)); route inputs are dropped for 25\,\% of training samples for robustness.
+The policy outputs an 8-pose 4\,s plan and a lead-vehicle estimate, which the serving layer (Sec.~\ref{sec:serving}) converts into a tracking reference.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figs/body/body.pdf}
+\caption{Supervision on self-reached states. (a) Self-correction target: a recovery trajectory from a state 1.2\,m outside a turn. (b) Body-extent clearance: on a target-free state, the clearance loss backpropagates normal to the path, moving the plan away from the curb and an actor.}
+\label{fig:body}
+\end{figure}
+
+\subsection{Closed-Loop Rollouts and Supervision}
+\label{sec:rollouts}\label{sec:priv}
+\textbf{Iterative rollouts.}
+In each round, the policy is trained from the shipped weights on all samples accumulated so far and rolled out once across the training scenes; only states before the first infraction, as the scorer of the benchmark defines it (Sec.~\ref{sec:setup}), are kept (in nuPlan scenes, states within 4\,m of the logged path). Earlier policies supply states, and only the final policy is served.
+The initial policy is trained on human logs alone (Sec.~\ref{sec:mix}).
+The released recipe runs five sequential rounds: the first in 1{,}031 scenes of the AlpaSim nuPlan track, followed by four rounds in 719 PAI-AV scenes~\cite{pai_av} disjoint from evaluation scenes.
+The states of a round are supervised in one of two modes (Fig.~\ref{fig:body}): with a self-correction target, or with no target and a clearance loss alone.
+
+\textbf{Self-correction targets.}
+Self-correction samples receive a trajectory target from a privileged map teacher (Fig.~\ref{fig:body}(a)).
+Its reference is the route centerline shifted by the lateral offset of the human driver (smoothed over 10\,m, at most 0.5\,m).
+From the state of the policy, a Frenet quintic closes the lateral and heading errors over the shortest horizon in $\{2.0, 2.5, 3.0\}$\,s whose lateral acceleration stays within 4\,m/s$^2$.
+A state receives no target if no horizon meets this bound, if it is more than 5\,m or 60\textdegree{} off the reference or slower than 2\,m/s, or if the path passes an obstacle closer than the human did or comes within 1\,m + 0.84\,s $\times$ speed of a lead vehicle where the served plan does not.
+Along the path, the target keeps the arc lengths of the served plan and moves them only forward: where the policy lags with nothing to yield to, it restores the speed of the human or of same-direction traffic, since the plan of the shipped model decays toward a stop in closed loop (Table~\ref{tab:main}) and the benchmark penalizes slow driving.
+No target slows the policy down; decoupling the lateral path from the speed has precedents~\cite{tfpp,simlingo} and suits log-replay evaluation.
+
+\textbf{Body-extent clearance.}
+Target-free samples receive no trajectory target and are supervised only by penalties on the plan (Fig.~\ref{fig:body}(b)).
+Along the 4\,s plan, the vehicle footprint must keep 0.3\,m from road edges and from simulator-derived agent boxes in its path; in the nuPlan round, it is also penalized for entering oncoming lanes and lanes off the route.
+These penalties backpropagate solely through the normal component of each planned pose: they can steer or bend the trajectory away from obstacles, but cannot shorten it, so the policy cannot reduce the loss by decelerating.
+Self-correction samples carry the same clearance penalties but no lane penalties: their teacher keeps the human's lateral placement, which occasionally crosses a lane line, and penalizing lanes as well would leave the policy too rigid.
+The released recipe designates whole rounds as either target-free (nuPlan and third PAI-AV round, 41k samples total) or self-correction (remaining three PAI-AV rounds, 273k samples total).
+
+\begin{table}[t]
+\centering
+\caption{Zero-score scenes by cause on the 433-scene AlpaSim exam.}
+\label{tab:cause}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\input{tables/cause/cause}\\[2pt]
+\begin{minipage}{\linewidth}
+\scriptsize Parentheses: share of row zeros. Lateral: off-road or route exit; Longitudinal: at-fault front collision; Other: side contacts and unclassified ends. openpilot runs through our serving layer; offline post-training uses human logs only; Lao Siji: three-seed means, rounded; shares from the unrounded means.
+\end{minipage}
+\end{table}
+
+\subsection{Training Samples and Schedule}
+\label{sec:mix}
+Table~\ref{tab:samples} lists the training samples, and Fig.~\ref{fig:system}(c) their shares.
+Besides the two closed-loop kinds, three kinds come from human driving logs of nuPlan~\cite{nuplan}.
+\emph{Human} samples are the 103k frames of the NAVSIM navtrain split~\cite{navsim} with the logged future as the target; they teach the policy to use the route and the ego state.
+\emph{Retention} samples are 25\,\% of the human frames in each batch, fed with both new inputs switched off and with the plan of the shipped model as the target; they are meant to keep the network without the adapter close to the shipped one (the route drop of Sec.~\ref{sec:frozen} is separate: it removes the route alone, on the other samples).
+\emph{Perturbed} samples are 70k of the human frames seen from a perturbed pose (heading errors of a few degrees, lateral offsets of up to 1\,m), with the logged future as the target.
+
+\newsavebox{\samplesbox}
+\begin{table}[t]
+\centering
+\caption{Training samples and their supervision.}
+\label{tab:samples}
+\footnotesize
+\setlength{\tabcolsep}{2.4pt}
+\sbox{\samplesbox}{%
+\begin{tabular}{@{}llll@{}}
+\toprule
+Sample & States & Target & $\mathcal{L}_{\mathrm{body}}$ against \\
+\midrule
+Human & human log & logged future & drivable area \\
+Retention & log, new inputs off & shipped plan & none \\
+Perturbed & log, perturbed pose & logged future & drivable area \\
+Self-correction & own rollouts & teacher path & road edge, agents \\
+Target-free & own rollouts & none & road edge, agents, lanes$^{*}$ \\
+\bottomrule
+\end{tabular}}%
+\usebox{\samplesbox}\\[2pt]
+\begin{minipage}{\wd\samplesbox}\scriptsize $^{*}$Lanes: nuPlan round only (Sec.~\ref{sec:priv}).\end{minipage}
+\end{table}
+
+\textbf{Schedule.}
+Every training starts from the shipped weights and runs on batches of 128 samples.
+The first policy of the chain sees only the log samples, for 10k steps.
+Every later training runs for 19.5k steps in two stages (Fig.~\ref{fig:system}(c)).
+In stage~1 (adaptation, 10k steps), every sample that carries a target is drawn: the policy learns to follow the route and to correct itself on its own states.
+In stage~2 (refinement, 9.5k steps), the target-free samples enter as a quarter of each batch, and the learning rates of the network and of the ego branch of the adapter drop tenfold.
+The target-free samples penalize a plan but do not say where to drive, so they enter once the policy follows the route, at a rate that keeps it there.
+
+\textbf{Loss.}
+Both stages minimize
+\begin{equation}
+\mathcal{L}=\mathcal{L}_{\mathrm{imit}}+\lambda_{\mathrm{c}}\mathcal{L}_{\mathrm{cons}}+\lambda_{\mathrm{d}}\mathcal{L}_{\mathrm{dist}}+\lambda_{\mathrm{b}}\mathcal{L}_{\mathrm{body}}.
+\label{eq:loss}
+\end{equation}
+$\mathcal{L}_{\mathrm{imit}}$ is a Huber loss (threshold 1 on the scaled error) on the position and heading errors of the eight plan poses against the target, normalized by a tolerance that grows with the horizon, on the samples that carry one.
+$\mathcal{L}_{\mathrm{body}}$ is the hinge $\max(0,\,0.3\,\mathrm{m}-d)$ on the clearance $d$ of the planned footprint, as in Table~\ref{tab:samples} (in the nuPlan round, together with the lane penalties of Sec.~\ref{sec:priv}), with $\lambda_{\mathrm{b}}=30$ on closed-loop samples and $10$ on log samples.
+$\mathcal{L}_{\mathrm{cons}}$ ($\lambda_{\mathrm{c}}=3$) is the same pose error against the plan of the shipped model on the retention samples.
+$\mathcal{L}_{\mathrm{dist}}$ ($\lambda_{\mathrm{d}}=30$) distills all outputs other than the plan to those of the shipped model on every sample, the target-free ones included: the weights of these heads are frozen, but they read the post-trained temporal features, and the serving layer relies on the lead-vehicle estimate.
+
+We train with AdamW at learning rates of $3{\times}10^{-5}$ for the network and $3{\times}10^{-4}$ for both branches of the adapter, with a cosine decay.
+The final training moves the trained weights by 3.9\,\% from the shipped ones (relative $L_2$ distance).
+
+\subsection{Serving Layer}
+\label{sec:serving}
+At every 0.1\,s decision, the serving layer converts the plan and the lead estimate of the policy into the reference trajectory tracked by the controller of the simulator.
+The reference keeps the path $\gamma(s)$ of the plan, and the layer sets the timing along it:
+\begin{align}
+p_k &= \gamma\bigl(s(t_k)\bigr), \qquad s(t)=\int_0^{t} v(\tau)\,d\tau, \label{eq:serve}\\
+v^{*} &= \min\bigl(v_{\mathrm{set}},\, v_{\mathrm{curve}},\, v_{\mathrm{lead}}\bigr), \label{eq:vstar}
+\end{align}
+where the speed $v$ approaches the target $v^{*}$ from the ego speed within braking and jerk bounds, $v_{\mathrm{set}}$ is the greater of the ego speed at the handover and the planned speed 2 to 4\,s ahead, $v_{\mathrm{curve}}=\sqrt{a_{\mathrm{lat}}/\kappa}$ limits the lateral acceleration on the curvature $\kappa$ ahead, and $v_{\mathrm{lead}}$ is the lead limit: the lead-vehicle controller of openpilot on the lead estimate of the policy.
+The plan itself is not passed on, because the controller tracks positions without a penalty on steering: asked for more deceleration than the brakes give, it steers and spins the vehicle (32 of the 433 exam scenes with the raw plan, Sec.~\ref{sec:ablation}).
+Where the path turns too sharply for the served speed, the reference falls back to a path-tracking law with bounded curvature.
+Two rules are specific to the challenge: at a highway-speed handover with the route in an adjacent lane, the route is held in the ego lane, and through a U-turn the served path follows the route.
+Removing them is not resolved on the exam (Sec.~\ref{sec:ablation}), and the U-turn rule is off on all other benchmarks.
+PAI-AV rollout rounds and evaluations share this layer so that collected states match the served policy, whereas the 2\,Hz nuPlan round passes the plan to the controller unchanged.
