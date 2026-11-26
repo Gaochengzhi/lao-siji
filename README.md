@@ -57,6 +57,7 @@ This repository holds code and the paper source: no weights or rollouts; the onl
 | data | about 3 TB, see [Data](#data) |
 | working disk | about 435 GB on top of the data |
 | compute | 47.2 job-hours for the whole chain, measured in the second build (10.6 hours of wall clock, 6 cards then 3); the first build took 58.65 job-hours before the serving forward was replayed from a CUDA graph |
+| job runner | `laosiji/cluster`, in the repository; optional: [pinka](https://pypi.org/project/pinka/) >= 0.2.1 to run the lists in a shared GPU pool (`scripts/build.sh WORK --pinka`, [docs/cluster.md](docs/cluster.md)) |
 
 Host packages and disk details are in [docs/setup.md](docs/setup.md).
 

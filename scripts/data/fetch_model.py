@@ -1,10 +1,13 @@
-"""The shipped openpilot model: fetch, check, make it loadable. No gate: public on Hugging Face (MIT on the model page). Training environment.
+"""A shipped openpilot model: fetch, check (size + sha256), make it loadable. No gate: public on Hugging Face (MIT on the model page). Training
+environment.
 
-  python scripts/data/fetch_model.py
+  python scripts/data/fetch_model.py [NAME]        NAME: a pinned base of laosiji.paths.BASES, default cinque3 (the release base)
 
-Writes models/driving_model.onnx (the file the car runs) and models/driving_model.ort.onnx, the same graph with tinygrad's custom Contiguous node (a layout hint) as
-an ONNX Identity so that onnx and onnxruntime load it.
+Writes driving_model.onnx (the file the car runs) and driving_model.ort.onnx, the same graph with tinygrad's custom Contiguous node (a layout
+hint) as an ONNX Identity so that onnx and onnxruntime load it; into models/ for the default, models/<NAME>/ for another base (use it with
+`python -m laosiji.chain --base NAME`).
 """
+import argparse
 import sys
 from pathlib import Path
 
@@ -14,12 +17,14 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).par
 import hf  # noqa: E402
 from laosiji import paths  # noqa: E402
 
-REPO, FILE = "commaai/openpilot_driving_models", "f78ed37d-afad-4dbc-8050-40ea885eedde/12864/big_driving_supercombo.onnx"
-SIZE, SHA = 766354845, "404a18cfd86d29637d20c697dfde245bb47c666ae016730ab674c65f4d1e1aa4"
-
 
 def main():
-    src = hf.fetch(REPO, FILE, paths.data("models/driving_model.onnx"), SIZE, SHA, kind="model")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("name", nargs="?", default=paths.DEFAULT_BASE, choices=sorted(paths.BASES))
+    a = ap.parse_args()
+    file, size, sha = paths.BASES[a.name]
+    out = paths.base_model(a.name)
+    src = hf.fetch(paths.REPO, file, out.parent / "driving_model.onnx", size, sha, kind="model")
     m = onnx.load(str(src), load_external_data=False)
     custom = [n for n in m.graph.node if n.domain]
     assert {(n.domain, n.op_type) for n in custom} == {("org.tinygrad", "Contiguous")}, "unexpected custom nodes"
@@ -28,8 +33,8 @@ def main():
         del n.attribute[:]
     del m.opset_import[:]
     m.opset_import.append(onnx.helper.make_opsetid("", 20))
-    onnx.save(m, str(paths.model()))
-    print(hf.sha256(paths.model()))
+    onnx.save(m, str(out))
+    print(a.name, out, hf.sha256(out))
 
 
 if __name__ == "__main__":

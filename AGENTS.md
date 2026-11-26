@@ -22,7 +22,7 @@ You need a Linux server with several GPUs of more than 50 GB each: a training pe
 
 ## Rules for long runs
 
-- Every GPU job goes through `python -m laosiji.cluster run jobs.json`. It places jobs by booked memory, follows `after`, retries a failed or timed-out job once, kills every process a job started when the job ends, resumes on a rerun and writes one log per job. Do not pick cards by hand.
+- Every GPU job goes through `python -m laosiji.cluster run jobs.json` (or, optional, a running pinka dispatcher: `bash scripts/run_list.sh --pinka`, `build.sh WORK --pinka`; `docs/cluster.md`, Through pinka). It places jobs by booked memory, follows `after`, retries a failed or timed-out job once, kills every process a job started when the job ends, resumes on a rerun and writes one log per job. Do not pick cards by hand.
 - Chain stages through `after` and submit the whole chain at once. N independent runs are N jobs.
 - Do not poll a running job in a loop. Block once on its completion flag.
 - Smoke before a full run: `--smoke` first, then all. `scripts/build.sh` does both.

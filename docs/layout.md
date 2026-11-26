@@ -6,7 +6,8 @@ Everything the code reads or writes lives under one root, the environment variab
 
 ```
 $LAOSIJI_DATA/
-  models/driving_model.ort.onnx the shipped openpilot driving model
+  models/driving_model.ort.onnx the shipped openpilot driving model (the default base; another pinned base: models/<name>/)
+  base.json                     only on a root built on another base: the base its stores are made from
   third_party/alpasim/          pinned AlpaSim checkout + its venv
   third_party/scorer/           pinned AlpaSim commit of the scorer
   third_party/nre-rootfs/       unpacked NuRec renderer
@@ -86,6 +87,35 @@ Rows per batch follow from the pools: 32 hinge-only rows split evenly over the `
 
 `python -m laosiji.chain` prints the whole chain as JSON: a list of `{"name", "cmd": [argv], "gpu_gb", "cpus", "ram_gb", "after": [names], "timeout_h"}`, 197 jobs. `python -m laosiji.cluster run <jobs.json>` runs such a list ([cluster.md](cluster.md)).
 
-`laosiji/chain.py` is two tables and the job builders. `STAGES` is the Recipe above: one row per training with its pools and either the sweep it fills or, for `final`, its seeds. `BOOKINGS` is what each kind of job books: a training 50 GB (it peaks at 47.6 GiB allocated, 49.6 GB on the card), a PAI rollout 22 GB, a nuPlan rollout 32 GB, shipped outputs 30 GB (it peaks at 29.1 GB), rows 32 cores (passed to it as `--workers`), the score 16 cores. Every GPU job has `timeout_h` 6 against a hung renderer; the longest job takes about 1.4 h. Each training waits for the previous stage's `clean-<sweep>`.
+`laosiji/chain.py` is two tables and the job builders. `STAGES` is the Recipe above: one row per training with its pools and either the sweep it fills or, for `final`, its seeds. `BOOKINGS` is what each kind of job books: a training 50 GB (it peaks at 47.6 GiB allocated, 49.6 GB on the card), a PAI rollout 22 GB, a nuPlan rollout 32 GB, shipped outputs 30 GB (it peaks at 29.1 GB), rows 32 cores (passed to it as `--workers`), the score 16 cores. Every GPU job has `timeout_h` 6 against a hung renderer; the longest job takes about 1.4 h. Each training waits for the previous stage's `shipped-<sweep>`, the last part of the store it reads; that sweep's `clean-<sweep>` (CPU, it
+deletes the simulator's `rollout.asl` files and session dumps under `sweeps/<sweep>/runs/`, which no training reads) runs beside it, so no GPU
+job waits for a clean-up.
 
-`--offline [--reuse-tokens]` prints stage 2 instead: one CPU job for the rows of every navtrain and yaw-rate part (48 cores), then per part a tokens job (30 GB, it peaks at 29.2 GB; none under `--reuse-tokens`) and a shipped-outputs job. `--from STAGE` starts at a later stage; the stores before it must exist. `--smoke` cuts every training to 100 steps across the pool's entry, every sweep to its first list of 10 scenes and the exam to one list and one seed. It writes those cut lists to `sweeps/<part>.<list>` before printing the jobs, so run it on its own `LAOSIJI_DATA` root.
+`--offline [--reuse-tokens | --clean-images]` prints stage 2 instead: one CPU job for the rows of every navtrain and yaw-rate part (48 cores), then per part a tokens job (30 GB, it peaks at 29.2 GB; none under `--reuse-tokens`) and a shipped-outputs job. `--clean-images` adds `clean-images`, a CPU job after every tokens job that deletes the navtrain front images
+(`raw/navtrain/sensor_blobs/trainval`, read only by `tokens.py`) through `scripts/data/gates.py clean-images`: first a dry listing, then the
+same listing and the deletion, all in its log; nothing reached through a link is deleted. `--from STAGE` starts at a later stage; the stores
+before it must exist. `--disk-gates` puts a CPU job `scripts/data/gates.py disk GB` (exit 1 below GB free on the root's disk) before `t0`
+(400 GB) and before each sweep's simulation runs (nuPlan 250 GB, PAI 350 GB: about 100 GB headroom plus the sweep's working set);
+`--disk-gb t0=..,nuplan=..,sweep=..` changes the thresholds. A sweep's gate `disk-<sweep>` waits for its training and for the previous
+sweep's clean-up, so it reads the space the sweep will have; its simulation runs wait for the gate. A failed gate stops what follows it, as
+any failed job does; free space and rerun. `--smoke` cuts every training to 100 steps across the pool's entry, every sweep to its first list of 10 scenes and the exam to one list and one seed. It writes those cut lists to `sweeps/<part>.<list>` before printing the jobs, so run it on its own `LAOSIJI_DATA` root.
+
+## Another base model
+
+The release starts from openpilot "Cinque v3", the default base. `laosiji/paths.py` pins a second one, "Fairy Tale" (`BASES`: Hub file, size,
+sha256; also in `manifests/pins.toml`):
+
+```bash
+$T scripts/data/fetch_model.py fairytale                       # models/fairytale/driving_model{,.ort}.onnx
+$T -m laosiji.chain --offline --base fairytale > stage2.json   # also --base PATH: any converted .ort.onnx
+$T -m laosiji.chain --base fairytale > chain.json
+$T scripts/eval/read.py --base fairytale --ckpt ... --name ...
+bash scripts/build.sh WORK --base fairytale                    # stages 2 to 4
+```
+
+`--base` prefixes every job's command with `env LAOSIJI_BASE_MODEL=<its .ort.onnx>`; `paths.model()`, read by `tokens.py`, the shipped outputs,
+the training and the driver, then returns that file. With the default base the lists are unchanged. The tokens and shipped outputs depend on
+the base, so another base needs a root of its own and the whole of stage 2: `--reuse-tokens` is refused with it. The first `--offline` list
+for another base writes `base.json` at the root; any list for a different base than the root's then stops (`scripts/smoke_root.py` links
+`base.json` into the smoke root).
+

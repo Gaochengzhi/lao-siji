@@ -5,6 +5,7 @@
   python -m laosiji.cluster run read.json
 
 The lists stay as they are: the simulator repeats a scene only within an identical list. Output goes to $LAOSIJI_DATA/reads/<name>/.
+A checkpoint trained on another base model is read on that base: --base NAME|PATH, as in `python -m laosiji.chain --base`.
 """
 import argparse
 import json
@@ -13,12 +14,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from laosiji.chain import exam  # noqa: E402
+from laosiji.chain import exam, with_base  # noqa: E402
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 p.add_argument("--ckpt", required=True)
 p.add_argument("--name", required=True)
 p.add_argument("--after", nargs="*", default=[], help="jobs every chunk waits for")
+p.add_argument("--base", default="", help="base model the checkpoint was trained on (default: the shipped default)")
 a = p.parse_args()
 
-print(json.dumps(exam(a.name, a.ckpt, a.after), indent=1))
+print(json.dumps(with_base(exam(a.name, a.ckpt, a.after), a.base), indent=1))

@@ -48,7 +48,8 @@ $A scripts/data/build_after160.py
 $A scripts/data/fetch_scenes.py nurec
 ```
 
-Every script resumes: a rerun skips finished files and continues partial ones. Each Hub file is checked against the Hub's size and sha256. `fetch_navtrain.py` keeps only `CAM_F0` of each archive and deletes the archive after extraction, so 449 GB pass through and about an eighth stays. `build_after160.py` needs no nuPlan devkit: it hands trajdata the log list itself and links the shipped city maps.
+`fetch_model.py` fetches the default base; `fetch_model.py fairytale` the second pinned base into `models/fairytale/` (layout.md, Another base
+model). Every script resumes: a rerun skips finished files and continues partial ones. Each Hub file is checked against the Hub's size and sha256. `fetch_navtrain.py` keeps only `CAM_F0` of each archive and deletes the archive after extraction, so 449 GB pass through and about an eighth stays. `build_after160.py` needs no nuPlan devkit: it hands trajdata the log list itself and links the shipped city maps.
 
 A refused NuRec request stops with a message: accept the terms on the dataset page and log in first. Some networks cap one connection hard, and many parallel streams through one proxy can starve each other: `--jobs` sets the parallel files.
 

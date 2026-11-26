@@ -21,6 +21,13 @@ lfs_oid_sha256 = "404a18cfd86d29637d20c697dfde245bb47c666ae016730ab674c65f4d1e1a
 size = 766354845
 # Fetched from the default branch; the checkpoint directory above is the pin.
 
+[hf.driving_model_fairytale]
+# Optional second base (openpilot "Fairy Tale", PR #39415): scripts/data/fetch_model.py fairytale, then laosiji.chain --base fairytale.
+repo = "commaai/openpilot_driving_models"
+path = "3f1a78e6-9a79-4d85-b796-1cd573bd5a3a/32768/big_driving_supercombo.onnx"
+lfs_oid_sha256 = "be6030a8b0c6a5a0d8b77675c6f1bd652ccfc32c818fbb914b2bc4a8799345b7"
+size = 766137036
+
 [hf.physical_ai_av]
 repo = "nvidia/PhysicalAI-Autonomous-Vehicles"
 revision = "33f9bf447ed3bcb7d545ce13f4226f824214fafb"

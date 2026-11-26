@@ -73,6 +73,33 @@ The full chain has not been run through this runner (`AGENTS.md`, What was run).
 - `kill -9` of the runner while that simulation ran: the simulator and its services (41 processes, 2.5 GB on the card) kept running as orphans. The next rerun killed all 41 first, then ran the simulation and a CPU job after it to the end, exit 0.
 - An independent scan before each stop found every descendant of the runner tagged (37 to 41 processes as the services came up, none untagged). After the run no tagged process, no compute process on the two cards and 0 MiB used on both remained.
 
+## Through pinka
+
+Optional. [pinka](https://pypi.org/project/pinka/) (`pip install 'pinka>=0.2.1'`, standard library only) is a single-machine GPU pool
+with a dispatcher that keeps running and packs jobs by measured memory. Its `pinka submit --list` takes the lists of `laosiji.chain` as they
+are (`gpu_gb`, `cpus`, `ram_gb`, `after`, `timeout_h`), so the chain's jobs share the cards with whatever else that dispatcher runs, where
+`laosiji.cluster` needs the cards to itself or a reservation (A shared server). The default path stays `laosiji.cluster`: it is what built
+the release.
+
+```bash
+pinka daemon &                                                  # once per machine (tmux or a systemd user unit); state dir PINKA_HOME
+bash scripts/build.sh WORK --pinka [pinka submit options]       # stages 2 to 4, each list submitted, then blocked on until it ends
+bash scripts/run_list.sh --pinka $LAOSIJI_DATA read.json logs/read   # any one list
+```
+
+`scripts/run_list.sh` gives every job two tries, as this runner does, writes `LIST.pinka.json` and submits it with the jobs named
+`laosiji-<list>-<job>` and their logs in `LOGDIR/<job>/` (`log.txt`, `DONE` or `ERROR`); the name -> pool id map goes to
+`LIST.pinka.ids.json`, and one `pinka wait` blocks until every job has ended (exit 0 if all are done; otherwise the jobs not done are
+printed). The submitting shell's environment, `LAOSIJI_DATA` and `PYTHONPATH` included, and its directory are the jobs'. A rerun after a
+stop or a fix resubmits only jobs that are not queued, running or done with the same command, so done jobs are skipped as here. Differences
+from this runner: pinka books a job by its measured peak once it has a history (its name without run numbers), and it charges cores by
+measurement after the first minutes; `pinka list`, `pinka status` and `pinka show ID` report the jobs. Do not start a pinka dispatcher on
+cards another scheduler owns.
+
 ## Tests
 
-`python -m tests.test_cluster` from the repository root, Linux, no GPU: a fake `nvidia-smi` on `PATH` reports two cards. It covers placement on two cards, the room rule, the mask, cycles and unknown `after`, an unknown field, retry, blocked dependants, resume, a changed command, timeout, and killing a child in its own session on timeout, on stop and on the rerun after a `kill -9`. About a minute.
+`python -m tests.test_chain` (any OS, numpy; also pytest) generates every list `laosiji.chain` prints (stage 2, smoke, chain; the default and
+another base; disk gates and image clean-up), loads each in this runner and, if pinka is installed, in pinka's list loader, and checks the
+gate and clean-up dependencies and the base stamp. `python -m tests.test_pinka_mode` (Linux or macOS, pinka >= 0.2.1) runs
+`scripts/run_list.sh --pinka` end to end on a local pinka dispatcher with a fake card: a small chain, a resubmit that keeps every done job, a
+failure. `python -m tests.test_cluster` from the repository root, Linux, no GPU: a fake `nvidia-smi` on `PATH` reports two cards. It covers placement on two cards, the room rule, the mask, cycles and unknown `after`, an unknown field, retry, blocked dependants, resume, a changed command, timeout, and killing a child in its own session on timeout, on stop and on the rerun after a `kill -9`. About a minute.
