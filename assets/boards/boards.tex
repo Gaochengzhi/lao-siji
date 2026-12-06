@@ -1,0 +1,29 @@
+% Board scores of seven driving models on three closed-loop benchmarks.
+% Build: pdflatex boards.tex && pdftocairo -svg boards.pdf boards.svg
+\documentclass[border=10pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage{booktabs,xcolor,colortbl}
+\definecolor{ours}{HTML}{EAF2E3}
+\definecolor{ci}{HTML}{8A8A8A}
+\newcommand{\ci}[2]{{\scriptsize\color{ci}[#1,\,#2]}}
+\pagecolor{white}
+\begin{document}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrlrlrl}
+\toprule
+ & \multicolumn{2}{c}{AlpaSim PAI} & \multicolumn{2}{c}{Odyssey} & \multicolumn{2}{c}{HUGSIM} \\
+ & \multicolumn{2}{c}{\footnotesize score, 433 scenes} & \multicolumn{2}{c}{\footnotesize RouteDS, 100 routes} & \multicolumn{2}{c}{\footnotesize HD-Score, 436 scenarios} \\
+\midrule
+UniAD        & 11.9 & \ci{9.4}{14.6}  &  4.6 & \ci{2.6}{6.9}   & 32.7 & \ci{29.6}{35.9} \\
+AutoVLA      & 18.5 & \ci{15.5}{21.6} & 13.6 & \ci{8.8}{19.0}  & 28.0 & \ci{25.3}{30.7} \\
+DrivoR       & 34.9 & \ci{31.0}{38.8} & 24.4 & \ci{18.8}{30.0} & 32.2 & \ci{29.0}{35.5} \\
+WA-JEPA      & 33.1 & \ci{29.2}{37.2} & 36.2 & \ci{28.3}{44.2} & \textbf{46.1} & \ci{42.6}{49.4} \\
+Alpamayo 1.5 & 61.0 & \ci{56.6}{65.3} & 19.4 & \ci{13.5}{25.9} & 32.9 & \ci{29.4}{36.4} \\
+garage$^\dagger$ & 77.4 & \ci{73.7}{80.9} & \textbf{55.2} & \ci{48.8}{61.5} & 45.7 & \ci{42.3}{49.1} \\
+\rowcolor{ours}\textbf{Lao Siji} & \textbf{90.7} & \ci{88.2}{93.1} & 49.4 & \ci{43.6}{55.2} & 46.0 & \ci{42.9}{49.0} \\
+\bottomrule
+\multicolumn{7}{l}{\footnotesize Scores $\times$100 where the board scores 0--1; [95\,\% interval], scene bootstrap. Bold: best per benchmark.}\\[-1pt]
+\multicolumn{7}{l}{\footnotesize $^\dagger$ fed target points from the recorded route. Lao Siji: mean of three seeds.}
+\end{tabular}
+\end{document}

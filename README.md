@@ -45,20 +45,13 @@ Final standing, PAI-AV track, AlpaSim E2E Closed Loop Challenge 2026: **3rd plac
 
 The PCS interval and the rank interval are the leaderboard's own.
 
-### Turns on three closed-loop benchmarks
+### Three closed-loop benchmarks
 
-Share of turns at junctions completed (%), with the 95 % interval, in three closed-loop simulators that render real camera images. Every model runs as its authors ship it.
+Board scores of seven driving models on the three closed-loop benchmarks that render real camera images. Every third-party model runs as its authors ship it.
 
-| model | AlpaSim (57 turns) | Odyssey (113 turns) | HUGSIM (99 turns x 8 starts) |
-|:--|--:|--:|--:|
-| UniAD | 4.3 [0, 11] | 9.2 [4, 15] | 57.1 [42, 72] |
-| AutoVLA | 18.6 [7, 30] | 12.9 [6, 20] | 41.9 [28, 55] |
-| DrivoR | 13.2 [3, 24] | 37.8 [27, 49] | 54.3 [35, 72] |
-| WA-JEPA | 8.9 [2, 18] | 33.3 [24, 43] | **68.1** [51, 83] |
-| Alpamayo 1.5 | 66.0 [52, 78] | 28.2 [19, 38] | 41.9 [25, 58] |
-| garage | 54.2 [40, 69] | 40.6 [32, 50] | 51.3 [34, 67] |
-| **Lao Siji** | **75.9** [65, 86] | **56.4** [47, 65] | 46.6 [31, 62] |
-| *human driver* | 100 [94, 100] | 89.4 [83, 95] | 88.0 [80, 95] |
+<p align="center">
+  <img src="assets/boards/boards.svg" width="80%" alt="Board scores (x100), AlpaSim PAI / Odyssey RouteDS / HUGSIM HD-Score: UniAD 11.9 / 4.6 / 32.7; AutoVLA 18.5 / 13.6 / 28.0; DrivoR 34.9 / 24.4 / 32.2; WA-JEPA 33.1 / 36.2 / 46.1; Alpamayo 1.5 61.0 / 19.4 / 32.9; garage (recorded route) 77.4 / 55.2 / 45.7; Lao Siji 90.7 / 49.4 / 46.0">
+</p>
 
 A second full build from this code, run end to end through the repository's own job runner (`laosiji.cluster`, 197 of 197 jobs, none failed), then read on the 433-scene exam (Harmonizer off, pinned scorer, three final seeds):
 
