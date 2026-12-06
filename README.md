@@ -1,17 +1,14 @@
 <div align="center">
 
-<img src="https://img.shields.io/badge/AlpaSim_E2E_Closed_Loop_Challenge_2026-3rd_place,_PAI--AV_track-76b900?style=for-the-badge" alt="3rd place, PAI-AV track, AlpaSim E2E Closed Loop Challenge 2026">
-<a href="https://arxiv.org/abs/2611.19922"><img src="https://img.shields.io/badge/arXiv-2611.19922-b31b1b?style=for-the-badge" alt="arXiv 2611.19922"></a>
-
 <h1>Lao Siji (老司机)</h1>
 
 <h3>Adapting openpilot to Closed-Loop End-to-End Driving in Neural Reconstruction</h3>
 
-Chengzhi Gao, Yongzhi Liu, Jinchang Xu, Weichao Zhuang, Guodong Yin
+<a href="https://scholar.google.com/citations?user=BvSm1kYAAAAJ">Chengzhi Gao</a>, <a href="https://scholar.google.com/citations?user=-y5I_t0AAAAJ">Yongzhi Liu</a>, <a href="https://scholar.google.com/citations?user=SF3xveoAAAAJ">Jinchang Xu</a>, <a href="https://scholar.google.com/citations?user=jQHHrwQAAAAJ">Weichao Zhuang</a>, <a href="https://scholar.google.com/citations?user=ytwCmZEAAAAJ">Guodong Yin</a>
 
 Southeast University
 
-<a href="https://arxiv.org/abs/2611.19922"><b>Paper</b></a> &nbsp;|&nbsp; <a href="paper/"><b>Paper source</b></a> &nbsp;|&nbsp; <a href="assets/laosiji_report.pdf"><b>Challenge report</b></a> &nbsp;|&nbsp; <a href="AGENTS.md"><b>Reproduction</b></a> &nbsp;|&nbsp; <a href="https://huggingface.co/spaces/nvidia/AlpasimE2EClosedLoopChallenge2026"><b>Challenge page</b></a>
+<a href="https://arxiv.org/abs/2611.19922"><b>Paper</b></a> &nbsp;|&nbsp; <a href="paper/"><b>Paper source</b></a> &nbsp;|&nbsp; <a href="assets/laosiji_report.pdf"><b>Challenge report</b></a> &nbsp;|&nbsp; <a href="AGENTS.md"><b>Reproduction</b></a> &nbsp;|&nbsp; <a href="https://huggingface.co/spaces/nvidia/AlpasimE2EClosedLoopChallenge2026"><b>Challenge page</b></a> &nbsp;|&nbsp; <a href="#video"><b>Video</b></a>
 
 </div>
 
@@ -21,15 +18,47 @@ Southeast University
 
 This repository holds the full training and serving chain of our AlpaSim E2E Closed Loop Challenge 2026 entry (third place, PAI-AV track) and the source of the paper that describes it, submitted to IEEE IV 2027.
 
+## News
+
+- **2026-11** Third place in the PAI-AV track finals of the [AlpaSim E2E Closed Loop Challenge 2026](https://nvidia-alpasime2eclosedloopchallenge2026.hf.space/#leaderboard) (tab "PAI Finals (Harmonizer Split)").
+- **2026-11** The paper is on arXiv: [2611.19922](https://arxiv.org/abs/2611.19922).
+
+<p align="center">
+  <img src="assets/leaderboard_finals.jpg" width="90%" alt="Challenge leaderboard, tab PAI Finals (Harmonizer Split): Lao Siji in third place">
+</p>
+
+## Video
+
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=cjWhrvx0f-E"><img src="https://img.youtube.com/vi/cjWhrvx0f-E/maxresdefault.jpg" width="70%" alt="Interview video (in Chinese)"></a>
+  <br>
+  Interview (in Chinese)
+</p>
+
 ## Result
 
 Final standing, PAI-AV track, AlpaSim E2E Closed Loop Challenge 2026: **3rd place**.
 
-| PAI-AV final leaderboard | PCS [95 %] | rank interval | mean scene score | km between at-fault incidents |
+| PAI-AV leaderboard, main table | PCS [95 %] | rank interval | mean scene score | km between at-fault incidents |
 |:--|--:|--:|--:|--:|
 | Lao Siji (submitted 2026-10-31) | 2544 [2468, 2620] | 3-8 | 0.788 | 0.735 |
 
 The PCS interval and the rank interval are the leaderboard's own.
+
+### Turns on three closed-loop benchmarks
+
+Share of turns at junctions completed (%), with the 95 % interval, in three closed-loop simulators that render real camera images. Every model runs as its authors ship it.
+
+| model | AlpaSim (57 turns) | Odyssey (113 turns) | HUGSIM (99 turns x 8 starts) |
+|:--|--:|--:|--:|
+| UniAD | 4.3 [0, 11] | 9.2 [4, 15] | 57.1 [42, 72] |
+| AutoVLA | 18.6 [7, 30] | 12.9 [6, 20] | 41.9 [28, 55] |
+| DrivoR | 13.2 [3, 24] | 37.8 [27, 49] | 54.3 [35, 72] |
+| WA-JEPA | 8.9 [2, 18] | 33.3 [24, 43] | **68.1** [51, 83] |
+| Alpamayo 1.5 | 66.0 [52, 78] | 28.2 [19, 38] | 41.9 [25, 58] |
+| garage | 54.2 [40, 69] | 40.6 [32, 50] | 51.3 [34, 67] |
+| **Lao Siji** | **75.9** [65, 86] | **56.4** [47, 65] | 46.6 [31, 62] |
+| *human driver* | 100 [94, 100] | 89.4 [83, 95] | 88.0 [80, 95] |
 
 A second full build from this code, run end to end through the repository's own job runner (`laosiji.cluster`, 197 of 197 jobs, none failed), then read on the 433-scene exam (Harmonizer off, pinned scorer, three final seeds):
 
