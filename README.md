@@ -53,54 +53,34 @@ Board scores of seven driving models on the three closed-loop benchmarks that re
   <img src="assets/boards/boards.svg" width="80%" alt="Board scores (x100), AlpaSim PAI / Odyssey RouteDS / HUGSIM HD-Score: UniAD 11.9 / 4.6 / 32.7; AutoVLA 18.5 / 13.6 / 28.0; DrivoR 34.9 / 24.4 / 32.2; WA-JEPA 33.1 / 36.2 / 46.1; Alpamayo 1.5 61.0 / 19.4 / 32.9; garage (recorded route) 77.4 / 55.2 / 45.7; Lao Siji 90.7 / 49.4 / 46.0">
 </p>
 
-A second full build from this code, run end to end through the repository's own job runner (`laosiji.cluster`, 197 of 197 jobs, none failed), then read on the 433-scene exam (Harmonizer off, pinned scorer, three final seeds):
-
-| build | mean scene score | zeros | at-fault |
-|:--|--:|--:|--:|
-| rerun, 2026-11-03 | 0.9072 (0.9076, 0.9120, 0.9019) | 35.3 | 29.7 |
-| first build | 0.9137 (0.9182, 0.9068, 0.9162) | 32.7 | 26.7 |
-| submitted recipe, original checkpoints | 0.9185 | 30.3 | 25.0 |
-
-Paired per scene, rerun minus first build: -0.0066 [-0.0171, +0.0040] on 433 scenes; rerun minus the submitted recipe: -0.0095 [-0.0243, +0.0047] on 431 scenes. Both rebuilds sit slightly below the original checkpoints, inside the intervals, so the score held; equality is not shown. The recipe and serving layer were selected on this exam, which favours the original checkpoints. [AGENTS.md](AGENTS.md#what-was-run) has the details.
-
-## Idea
-
-Keep the shipped openpilot model and its frozen vision encoder, and post-train only its policy layers plus a small input adapter and route memory, about 5 % of the parameters. Training mixes human logs with the policy's own closed-loop rollouts in AlpaSim, relabeled by a lane-return teacher or constrained by road and agent clearance terms. A rule-based serving layer handles speed and tracking. The [paper](https://arxiv.org/abs/2611.19922) and the challenge report have the details.
-
-This repository holds code and the paper source: no weights or rollouts; the only derived data are the per-scene scores and figure inputs under `paper/`. The whole chain was rebuilt from it twice on one server, the second time through its own job runner; [AGENTS.md](AGENTS.md#what-was-run) says what ran and what was tested only on small slices.
-
 ## Requirements
 
-| item | need |
-|:--|:--|
-| host | multi-GPU Linux server; tested on Ubuntu 22.04, x86_64, NVIDIA driver 595.91.07, gcc-11, CUDA toolkit 12.8 |
-| GPU memory | more than 50 GB per card: a training peaks at 49.6 GB |
-| downloads | 8.07 GB of wheels (3.14 GB training, 4.93 GB AlpaSim) plus a 14.3 GB renderer pull |
-| data | about 3 TB, see [Data](#data) |
-| working disk | about 435 GB on top of the data |
-| compute | 47.2 job-hours for the whole chain, measured in the second build (10.6 hours of wall clock, 6 cards then 3); the first build took 58.65 job-hours before the serving forward was replayed from a CUDA graph |
-| job runner | `laosiji/cluster`, in the repository; optional: [pinka](https://pypi.org/project/pinka/) >= 0.2.1 to run the lists in a shared GPU pool (`scripts/build.sh WORK --pinka`, [docs/cluster.md](docs/cluster.md)) |
+- **Host:** multi-GPU Linux server (tested on Ubuntu 22.04, x86_64, CUDA 12.8).
+- **GPU memory:** more than 50 GB per card.
+- **Disk:** about 3 TB of data (see [Data](#data)) plus about 435 GB working space.
+- **Compute:** about 47 job-hours for the whole chain (10.6 hours of wall clock on 6 cards, then 3).
+- **Job runner:** included (`laosiji/cluster`); optionally [pinka](https://pypi.org/project/pinka/) >= 0.2.1 to run in a shared GPU pool ([docs/cluster.md](docs/cluster.md)).
 
-Host packages and disk details are in [docs/setup.md](docs/setup.md).
+Host packages, downloads and disk details: [docs/setup.md](docs/setup.md).
 
 ## Data
 
 Nothing here ships with the repository. Everything lands under one root, `LAOSIJI_DATA`; [docs/layout.md](docs/layout.md) gives the layout.
 
-| source | owner | access | size | used for |
-|:--|:--|:--|--:|:--|
-| [shipped openpilot model](https://huggingface.co/commaai/openpilot_driving_models) | comma.ai | open, MIT | 766 MB | encoder, policy start |
-| [nuPlan](https://www.nuscenes.org/nuplan) maps and logs | Motional | public archive, nuPlan dataset terms | 1 GB maps, 13 GB logs | rasters, scene cache |
-| [OpenScene](https://huggingface.co/datasets/OpenDriveLab/OpenScene) logs and navtrain blobs | OpenDriveLab | open on Hugging Face, CC BY-NC-SA 4.0, nuPlan terms apply | 449 GB blob download | human samples |
-| [NAVSIM](https://github.com/autonomousvision/navsim) scene filter | autonomousvision | GitHub, pinned commit | 2 MB | navtrain token list |
-| [nuPlan AlpaSim scenes](https://huggingface.co/datasets/OpenDriveLab/AlpasimChallenge2026_nuplan_track) | OpenDriveLab | open on Hugging Face, CC BY-NC-SA 4.0 | 559 GB on disk | nuPlan rollouts |
-| [PAI-AV NuRec scenes](https://huggingface.co/datasets/nvidia/PhysicalAI-Autonomous-Vehicles-NuRec) | NVIDIA | **gated**, accept the licence on the page | about 2.0 TB | PAI-AV rollouts, exam |
+| data | source / access | size | used for |
+|:--|:--|--:|:--|
+| shipped openpilot model | [comma.ai](https://huggingface.co/commaai/openpilot_driving_models), open, MIT | 766 MB | encoder, policy start |
+| nuPlan maps and logs | [Motional](https://www.nuscenes.org/nuplan), nuPlan dataset terms | 1 GB maps, 13 GB logs | rasters, scene cache |
+| OpenScene logs and navtrain blobs | [OpenDriveLab](https://huggingface.co/datasets/OpenDriveLab/OpenScene), CC BY-NC-SA 4.0, nuPlan terms apply | 449 GB download | human samples |
+| NAVSIM scene filter | [autonomousvision](https://github.com/autonomousvision/navsim), pinned commit | 2 MB | navtrain token list |
+| nuPlan AlpaSim scenes | [OpenDriveLab](https://huggingface.co/datasets/OpenDriveLab/AlpasimChallenge2026_nuplan_track), CC BY-NC-SA 4.0 | 559 GB on disk | nuPlan rollouts |
+| PAI-AV NuRec scenes | [NVIDIA](https://huggingface.co/datasets/nvidia/PhysicalAI-Autonomous-Vehicles-NuRec), **gated**: accept the licence on the page | about 2.0 TB | PAI-AV rollouts, exam |
 
 The PAI-AV label dataset is not fetched: no step of the chain reads it.
 
 ## Quick start
 
-The repository is written so that a coding agent new to the project can follow it alone. [AGENTS.md](AGENTS.md) lists the stages in order, and each stage's check must pass before the next one starts.
+The repository is written so that a coding agent new to the project can follow it alone. [AGENTS.md](AGENTS.md) lists the stages in order, and each stage's check must pass before the next one starts. No weights or rollouts ship with it; the chain was rebuilt from this code twice on one server ([what was run](AGENTS.md#what-was-run)).
 
 Setup, run on a test host from the committed locks. The renderer's full pull is the exception: only a probe of one layer ran from this script, see the gaps in [docs/setup.md](docs/setup.md).
 
