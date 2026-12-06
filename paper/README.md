@@ -1,7 +1,7 @@
 # Paper source
 
 LaTeX source of "Lao Siji: Adapting openpilot to Closed-Loop End-to-End Driving in Neural Reconstruction",
-[arXiv:2611.19922](https://arxiv.org/abs/2611.19922), submitted to IEEE IV 2027. The challenge technical report that
+[arXiv:2611.19922](https://arxiv.org/abs/2611.19922). The challenge technical report that
 came before it is in [../report](../report).
 
 ## Build

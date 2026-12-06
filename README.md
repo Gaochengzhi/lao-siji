@@ -16,7 +16,7 @@ Southeast University
   <img src="assets/overview.png" width="100%" alt="System overview: frozen vision encoder, post-trained policy layers, input adapter and route memory, serving layer, AlpaSim rollouts returning to the training data">
 </p>
 
-This repository holds the full training and serving chain of our AlpaSim E2E Closed Loop Challenge 2026 entry (third place, PAI-AV track) and the source of the paper that describes it, submitted to IEEE IV 2027.
+Keep the shipped openpilot model and its frozen vision encoder, and post-train only its policy layers plus a small input adapter and route memory, about 5 % of the parameters. Training mixes human logs with the policy's own closed-loop rollouts in AlpaSim, relabeled by a lane-return teacher or constrained by road and agent clearance terms. A rule-based serving layer handles speed and tracking. This repository holds the full training and serving chain and the paper source.
 
 ## News
 
