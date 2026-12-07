@@ -29,11 +29,16 @@ Keep the shipped openpilot model and its frozen vision encoder, and post-train o
 
 ## Video
 
-<p align="center">
-  <a href="https://www.youtube.com/watch?v=cjWhrvx0f-E"><img src="https://img.youtube.com/vi/cjWhrvx0f-E/maxresdefault.jpg" width="70%" alt="Interview video (in Chinese)"></a>
-  <br>
-  Interview (in Chinese)
-</p>
+<table>
+  <tr>
+    <td width="50%" align="center"><a href="https://youtu.be/E7pyQMsJN94"><img src="assets/video_showcase.jpg" width="100%" alt="Lao Siji driving in Odyssey, AlpaSim PAI and HUGSIM (YouTube)"></a></td>
+    <td width="50%" align="center"><a href="https://www.youtube.com/watch?v=cjWhrvx0f-E"><img src="assets/video_interview.jpg" width="100%" alt="Interview, in Chinese (YouTube)"></a></td>
+  </tr>
+  <tr>
+    <td align="center">Driving in three closed-loop simulators (1080p)</td>
+    <td align="center">Interview (in Chinese)</td>
+  </tr>
+</table>
 
 ## Result
 
