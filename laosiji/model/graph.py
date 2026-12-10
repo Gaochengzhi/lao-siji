@@ -21,13 +21,27 @@ def _key(name: str) -> str:
     return name.replace(".", "__").replace("/", "_")
 
 
+def load(model) -> onnx.ModelProto:
+    """A path, or a model already loaded (read once, shared by several graphs)."""
+    return model if isinstance(model, onnx.ModelProto) else onnx.load(str(model))
+
+
 class OnnxGraph(torch.nn.Module):
-    def __init__(self, path, trainable=()):
+    def __init__(self, path, trainable=(), only=None):
+        """path: the .onnx or its loaded model. only: (fed names, wanted names), for inference: the initializers that computing the wanted
+        values from the fed ones never reads are not kept."""
         super().__init__()
-        graph = onnx.load(str(path)).graph
+        graph = load(path).graph
+        self.nodes = [(n.op_type, list(n.input), list(n.output), {a.name: onnx.helper.get_attribute_value(a) for a in n.attribute})
+                      for n in graph.node]
+        self.producer = {name: k for k, node in enumerate(self.nodes) for name in node[2]}
+        self.plans = {}
+        used = None if only is None else {i for k in self.plan(tuple(sorted(only[0])), tuple(only[1])) for i in self.nodes[k][1]}
         self.params = torch.nn.ParameterDict()
         self.ints = {}
         for t in graph.initializer:
+            if used is not None and t.name not in used:
+                continue
             a = numpy_helper.to_array(t)
             if a.dtype.kind == "f":
                 dtype = DTYPE if a.dtype == np.float16 and t.name not in trainable else torch.float32
@@ -37,10 +51,6 @@ class OnnxGraph(torch.nn.Module):
                 self.register_buffer("c_" + _key(t.name), torch.from_numpy(a.copy()), persistent=False)
                 if a.dtype.kind in "iu" and a.ndim <= 1:
                     self.ints[t.name] = a.reshape(-1).tolist()
-        self.nodes = [(n.op_type, list(n.input), list(n.output), {a.name: onnx.helper.get_attribute_value(a) for a in n.attribute})
-                      for n in graph.node]
-        self.producer = {name: k for k, node in enumerate(self.nodes) for name in node[2]}
-        self.plans = {}
 
     def plan(self, have: tuple, want: tuple) -> list:
         """The nodes needed to compute `want` from the fed values `have`, in graph order."""

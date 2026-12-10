@@ -8,7 +8,7 @@
 
 Southeast University
 
-<a href="https://arxiv.org/abs/2611.19922"><b>Paper</b></a> &nbsp;|&nbsp; <a href="paper/"><b>Paper source</b></a> &nbsp;|&nbsp; <a href="assets/laosiji_report.pdf"><b>Challenge report</b></a> &nbsp;|&nbsp; <a href="AGENTS.md"><b>Reproduction</b></a> &nbsp;|&nbsp; <a href="https://huggingface.co/spaces/nvidia/AlpasimE2EClosedLoopChallenge2026"><b>Challenge page</b></a> &nbsp;|&nbsp; <a href="#video"><b>Video</b></a>
+<a href="https://arxiv.org/abs/2611.19922"><b>Paper</b></a> &nbsp;|&nbsp; <a href="paper/"><b>Paper source</b></a> &nbsp;|&nbsp; <a href="assets/laosiji_report.pdf"><b>Challenge report</b></a> &nbsp;|&nbsp; <a href="https://huggingface.co/gaochengzhi/lao-siji"><b>Weights</b></a> &nbsp;|&nbsp; <a href="AGENTS.md"><b>Reproduction</b></a> &nbsp;|&nbsp; <a href="https://huggingface.co/spaces/nvidia/AlpasimE2EClosedLoopChallenge2026"><b>Challenge page</b></a> &nbsp;|&nbsp; <a href="#video"><b>Video</b></a>
 
 </div>
 
@@ -42,29 +42,26 @@ Keep the shipped openpilot model and its frozen vision encoder, and post-train o
 
 ## Result
 
-Final standing, PAI-AV track, AlpaSim E2E Closed Loop Challenge 2026: **3rd place**.
-
-| PAI-AV leaderboard, main table | PCS [95 %] | rank interval | mean scene score | km between at-fault incidents |
-|:--|--:|--:|--:|--:|
-| Lao Siji (submitted 2026-10-31) | 2544 [2468, 2620] | 3-8 | 0.788 | 0.735 |
-
-The PCS interval and the rank interval are the leaderboard's own.
-
-### Three closed-loop benchmarks
-
-Board scores of seven driving models on the three closed-loop benchmarks that render real camera images. Every third-party model runs as its authors ship it.
-
 <p align="center">
-  <img src="assets/boards/boards.svg" width="80%" alt="Board scores (x100), AlpaSim PAI / Odyssey RouteDS / HUGSIM HD-Score: UniAD 11.9 / 4.6 / 32.7; AutoVLA 18.5 / 13.6 / 28.0; DrivoR 34.9 / 24.4 / 32.2; WA-JEPA 33.1 / 36.2 / 46.1; Alpamayo 1.5 61.0 / 19.4 / 32.9; garage (recorded route) 77.4 / 55.2 / 45.7; Lao Siji 90.7 / 49.4 / 46.0">
+  <img src="assets/boards/boards.svg" width="80%" alt="Scores of seven driving models on AlpaSim PAI, Odyssey and HUGSIM">
 </p>
 
+This repository covers AlpaSim (PAI-AV and nuPlan). The Odyssey and HUGSIM scores were read in each benchmark's own simulator through a separate adapter repository that is not public yet.
+
 ## Requirements
+
+### Training
 
 - **Host:** multi-GPU Linux server (tested on Ubuntu 22.04, x86_64, CUDA 12.8).
 - **GPU memory:** more than 50 GB per card.
 - **Disk:** about 3 TB of data (see [Data](#data)) plus about 435 GB working space.
 - **Compute:** about 47 job-hours for the whole chain (10.6 hours of wall clock on 6 cards, then 3).
 - **Job runner:** included (`laosiji/cluster`); optionally [pinka](https://pypi.org/project/pinka/) >= 0.2.1 to run in a shared GPU pool ([docs/cluster.md](docs/cluster.md)).
+
+### Evaluation
+
+- **Policy inference:** one NVIDIA RTX 3090: 3.0 GiB of GPU memory and 19 ms per forward ([Demo](#demo-one-decision-from-camera-images); [Acceleration](docs/serve.md#acceleration)).
+- **Closed-loop evaluation (with AlpaSim renderer):** about 22 GB of GPU memory per card (fits on a single 24 GB GPU such as an RTX 3090).
 
 Host packages, downloads and disk details: [docs/setup.md](docs/setup.md).
 
@@ -85,7 +82,7 @@ The PAI-AV label dataset is not fetched: no step of the chain reads it.
 
 ## Quick start
 
-The repository is written so that a coding agent new to the project can follow it alone. [AGENTS.md](AGENTS.md) lists the stages in order, and each stage's check must pass before the next one starts. No weights or rollouts ship with it; the chain was rebuilt from this code twice on one server ([what was run](AGENTS.md#what-was-run)).
+The repository is written so that a coding agent new to the project can follow it alone. [AGENTS.md](AGENTS.md) lists the stages in order, and each stage's check must pass before the next one starts. The chain was rebuilt from this code twice on one server ([what was run](AGENTS.md#what-was-run)). Rollouts do not ship; the weights do, on [Hugging Face](https://huggingface.co/gaochengzhi/lao-siji): `challenge/s1` is the checkpoint of our challenge entry, with its two sibling seeds, and `rebuild/` holds the three seeds rebuilt from this code. They need the shipped openpilot model from `scripts/data/fetch_model.py`.
 
 Setup, run on a test host from the committed locks. The renderer's full pull is the exception: only a probe of one layer ran from this script, see the gaps in [docs/setup.md](docs/setup.md).
 
@@ -102,12 +99,26 @@ bash scripts/setup/renderer.sh
 bash scripts/setup/check.sh         # one card in CUDA_VISIBLE_DEVICES
 ```
 
-Reading the exam takes a checkpoint you have built. Run the first line with the simulation's Python; [docs/eval.md](docs/eval.md) covers scoring and paired comparison.
+Reading the exam takes a checkpoint, built or downloaded (`hf download gaochengzhi/lao-siji --local-dir weights`). Run the first line with the simulation's Python; [docs/eval.md](docs/eval.md) covers scoring and paired comparison.
 
 ```bash
 python scripts/eval/read.py --ckpt /path/to/ckpt-final.pt --name demo > read.json
 python -m laosiji.cluster run read.json --log-dir logs/read
 ```
+
+### Demo: one decision from camera images
+
+Front-camera images, a turn command and the ego speed in; the planned trajectory and speed out. No simulator. Needs the training environment, the shipped model in `$LAOSIJI_DATA/models` (`scripts/data/fetch_model.py`) and the weights (`hf` is the Hugging Face CLI).
+
+```bash
+hf download gaochengzhi/lao-siji challenge/s1/ckpt-final.pt --local-dir weights
+$LAOSIJI_DATA/envs/train/bin/python scripts/demo.py --ckpt weights/challenge/s1/ckpt-final.pt \
+    --images f0.jpg f1.jpg f2.jpg f3.jpg --speed 5.76 --png plan.png
+```
+
+Images are oldest first, 0.5 s apart; one image also works. It prints JSON per command (left, straight, right): `model`, the policy's plan at 0.5 .. 4 s (x forward and y left of the rear axle in m, yaw in rad, speed in m/s), and `served`, the same path re-timed by the rule-based speed layer. `--png` draws the plans over the newest image. The camera is nuPlan's front camera unless `--camera cam.json` gives another (K, D, R, t). The API is `laosiji.serve.infer.Infer`.
+
+On an RTX 3090: 2.1 s to load, 3.0 GiB on the card, and per decision 19 ms forward, 2 ms speed layer and 20 to 25 ms of image preparation on the CPU (55 to 62 ms when all four images are new).
 
 The stages:
 
@@ -120,32 +131,6 @@ The stages:
 | image | build and check the driver image | [docs/docker.md](docs/docker.md) |
 
 Long runs go through the job runner in `laosiji/cluster/`, described in [docs/cluster.md](docs/cluster.md).
-
-## Repository map
-
-```
-AGENTS.md    the chain, stage by stage, for a coding agent
-laosiji/
-  model/     shipped graph, input adapter, route branch, policy
-  train/     training loop, losses, row stores
-  rollout/   teacher, pace labels, label filters, rasters, row stores from rollouts
-  serve/     AlpaSim driver: gRPC plumbing, sessions, planner, route memory, hold and takeover, speed layer, lead MPC, reference, simulation run
-  cluster/   multi-GPU job runner: job definition, dependency graph, placement, resume, process cleanup
-  store.py   the row store's names, kinds, shapes and raster geometries, for every writer and reader
-  chain.py   the chain as a stage table
-configs/     the training recipe
-scripts/
-  setup/     environments, pinned third-party sources, checks
-  data/      fetch and process each data source
-  eval/      exam reads, scoring, paired comparison
-manifests/   scene lists, pins, expected file sizes
-docker/      driver image
-report/      challenge technical report source and figures
-paper/       paper source (arXiv 2611.19922): LaTeX, figure and table scripts with their data
-docs/        setup, layout, rollout, serving, exam, job runner
-tests/       recipe and job runner checks
-assets/      figures and the report PDF for this page
-```
 
 ## Citation
 
@@ -161,9 +146,9 @@ assets/      figures and the report PDF for this page
 }
 ```
 
-## Licence
+## License
 
-The code licence is to be decided before public release.
+The code in this repository is licensed under the [Apache License 2.0](LICENSE).
 
 Third-party terms stay with their owners, and you accept them yourself. nuPlan-derived data, including OpenScene, navtrain and the nuPlan AlpaSim scenes, is CC BY-NC-SA 4.0 and subject to the nuPlan dataset terms. PAI-AV and NuRec terms apply to their users. The shipped openpilot model is MIT. This is a summary, not legal advice.
 

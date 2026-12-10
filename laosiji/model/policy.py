@@ -19,8 +19,8 @@ PLAN_NODES = (479, 665)                                      # graph nodes of th
 
 
 def plan_weights(path) -> set:
-    """Float initializers (rank >= 1) consumed by the plan pathway."""
-    graph = onnx.load(str(path), load_external_data=False).graph
+    """Float initializers (rank >= 1) consumed by the plan pathway. path: the .onnx or its loaded model."""
+    graph = (path if isinstance(path, onnx.ModelProto) else onnx.load(str(path), load_external_data=False)).graph
     floats = {t.name for t in graph.initializer if t.data_type in (1, 10, 11, 16) and len(t.dims) >= 1}
     return {i for n in graph.node[PLAN_NODES[0]:PLAN_NODES[1]] for i in n.input if i in floats}
 
@@ -44,9 +44,10 @@ def rear(plan: torch.Tensor, cam_x: torch.Tensor, W: torch.Tensor):
 
 
 class Policy(nn.Module):
-    def __init__(self, path):
+    def __init__(self, path, only=None):
+        """path: the .onnx or its loaded model; only: as OnnxGraph, for inference."""
         super().__init__()
-        self.net = OnnxGraph(path, trainable=plan_weights(path))
+        self.net = OnnxGraph(path, trainable=plan_weights(path), only=only)
         self.adapter = Adapter()
 
     def forward(self, front, ego, tc, inputs_on=True):

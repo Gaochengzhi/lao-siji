@@ -8,6 +8,7 @@
 | `driver.py` | the gRPC service: simulator messages to plain values, one session per rollout, the decision to a trajectory message |
 | `session.py` | the two tracks' sessions without gRPC: what a rollout received, each decision, the session dump |
 | `planner.py` | the encoder and policy forward on the card, captured as one CUDA graph |
+| `infer.py` | one decision from still images, a command and the speed, without a simulator (`scripts/demo.py`) |
 | `frames.py` | camera image to model frames, the 8 policy slots, the ego row, plan to rear axle |
 | `route.py` | route memory: the merged route and the 200 fed route numbers |
 | `hold.py`, `takeover.py` | route hold and route takeover (PAI) |
@@ -53,3 +54,31 @@ Frames arrive 0.5 s apart, so a policy slot is a keyframe where it is one, else 
 Under `--dump` the driver writes `DIR/sessions/<scene>.npz` at the end of each rollout, from what it actually fed; `docs/layout.md` has the keys. Tokens are stored once per distinct content, and `slots` indexes them. `rollout.asl` stays for every rollout. Without `--dump` it stays for zero-score rollouts only. A session file is about 15 MB on the PAI track (200 decisions, 2.3 tokens per decision) and 4.7 MB on the nuPlan track (18 decisions, 8 tokens per decision).
 
 A list of 10 PAI scenes takes about 7 minutes on one stack (0.111 h; 0.171 to 0.184 h before the forward was replayed from a CUDA graph), a list of 4 nuPlan scenes about 1.6 minutes.
+
+## Acceleration
+
+Measured on one RTX 3090 with nuPlan front-camera frames (1920 x 1080) through `scripts/demo.py`, and through `PaiSession` with `Planner`, the driver's decision path without gRPC.
+
+| | before | now |
+|:--|--:|--:|
+| load | 3.3 to 4.3 s | 2.1 s |
+| forward, encoder and policy | 19 ms | 19 ms |
+| speed layer | 1.6 to 2.5 ms | 1.6 to 1.8 ms |
+| image preparation, demo, 4 images | 41 to 64 ms | 19 to 25 ms with seen images, 54 to 62 ms with 4 new ones |
+| card memory: allocated / reserved / per process | 3.47 / 5.44 / 5.5 GB | 2.69 / 2.89 / 3.0 GiB |
+
+Image preparation splits into 4.1 ms per JPEG decode, 0.55 ms per model frame and 23 ms for the 8 slots when 4 are warped (`frames.warp_map`, 4.7 ms per view). Through `PaiSession`, 2, 4 and 8 concurrent sessions take a median 35, 71 and 150 ms per decision either way: the forward runs one at a time.
+
+Done:
+
+- CUDA-graph replay of the forward (above): the same bits, about 24 ms against 44 ms per PAI decision.
+- `Planner(lean=True)`, the default: the graph is read once and each part keeps only the weights it reads (the policy held all 0.8 GB and reads 0.1 GB), and the cached blocks of the forwards run before and during the capture go back to the card. Raw outputs and served trajectories are bit-identical to `lean=False` over 420 decisions in 2 to 8 concurrent sessions, at the same latency.
+- Each image is converted to model frames once: the driver on arrival, `infer.py` by content.
+
+Next, in order:
+
+1. Reuse encoder outputs across decisions. On the 10 Hz track 7 of 8 frame pairs repeat from the previous decision; keep tokens per pair and encode only the new one. Expected: most of the encoder's share of the 19 ms, and less activation memory. Not bit-identical: the encoder batch changes from 8 to 1, and the batch size alone moves plans (item 3). Re-read the exam before adopting it. Slots warped along the ego track (during the first 1.4 s of a rollout, and at every decision on the 2 Hz track) change each time and cannot be reused.
+2. Cache `warp_map` per relative pose, or compute it on the card in float64. Expected: most of the 23 ms of slot warps on the 2 Hz track and in the demo; little on the 10 Hz track. The maps should stay bit-identical in float64; check that the remapped frames do.
+3. Smaller encoder batches. One pair at a time holds 1.25 GB instead of 2.9 GB, with a 37 ms forward against 19 ms, and moves plans by up to 3.3 cm at 4 s (cuDNN picks other kernels per batch size). Only where memory matters more than identical bits.
+4. CPU. The graph computes in float16. torch 2.14 (the locked environment) took 0.65 to 0.74 s per forward on a 224-core host; torch 2.7.1 runs float16 convolutions on one thread, 7 times slower than float32, which makes it unusable. A float32 CPU path changes the outputs.
+5. Re-measure `docs/docker.md`. Its card memory (1.8 GB at start, 3.8 GB with 4 rollouts) and latency predate the CUDA-graph replay and `lean`.

@@ -14,12 +14,14 @@ import torch
 from torch.overrides import TorchFunctionMode
 
 from .. import paths
+from ..model.graph import load
 from ..model.policy import Policy
 from ..model.vision import Vision
 from .frames import FRAME
 
 PLAN, LEAD, LEAD_PROB = slice(917, 917 + 495), slice(1907, 2051), slice(2051, 2054)   # means of the plan, lead outputs in the output vector
 SLOTS = 8
+POLICY_FEEDS, VISION_FEEDS = ("_to_copy", "_to_copy_1", "_to_copy_2", "_to_copy_3", "view_39"), ("_unsafe_view", "_unsafe_view_1")   # graph inputs, as fed
 
 log = logging.getLogger(__name__)
 
@@ -45,13 +47,22 @@ class HostConstants(TorchFunctionMode):
 class Planner:
     """Encoder and policy on the card, one forward at a time."""
 
-    def __init__(self, ckpt: str, dev: str = "cuda", graph: bool = True):
-        onnx_path = paths.model()
-        self.dev, self.lock = torch.device(dev), threading.Lock()
-        self.policy = Policy(onnx_path)
+    def __init__(self, ckpt: str, dev: str = "cuda", graph: bool = True, onnx_path=None, lean: bool = True):
+        """lean: read the graph once, keep only the weights each part reads, and return the cached blocks of the forwards run before and
+        during the capture: the same bits, 2.6 GB less on the card (docs/serve.md, Acceleration). lean=False keeps the whole model in
+        each part."""
+        onnx_path = onnx_path or paths.model()
+        self.dev, self.lock, self.lean = torch.device(dev), threading.Lock(), lean
+        if lean:                                                       # read the graph once, keep what each part reads
+            model = load(onnx_path)
+            self.policy = Policy(model, only=(POLICY_FEEDS, ["outputs"]))
+            self.vision = Vision(model, only=(VISION_FEEDS, ["view_39"]))
+            del model
+        else:
+            self.policy, self.vision = Policy(onnx_path), Vision(onnx_path)
         self.policy.load_state(ckpt)
         self.policy.to(self.dev).eval()
-        self.vision = Vision(onnx_path).to(self.dev).eval()
+        self.vision.to(self.dev).eval()
         self.traffic = torch.tensor([[1.0, 0.0]], device=self.dev)    # right-hand traffic: the simulator does not say
         self.prev = torch.zeros((SLOTS,) + FRAME, dtype=torch.uint8, device=self.dev)   # the inputs of a forward stay in place for the graph
         self.cur, self.row = torch.zeros_like(self.prev), torch.zeros((1, 220), device=self.dev)
@@ -72,22 +83,31 @@ class Planner:
         self.load(cur, row)
         with HostConstants():
             eager = [x.clone() for x in self.forward()]
+            self.release()
             side = torch.cuda.Stream()
             side.wait_stream(torch.cuda.current_stream())
             with torch.cuda.stream(side):                             # warm-up on a side stream, as capture requires
                 for _ in range(2):
                     self.forward()
             torch.cuda.current_stream().wait_stream(side)
+            self.release()
             graph = torch.cuda.CUDAGraph()
             with torch.cuda.graph(graph):
                 outputs = self.forward()
         self.load(np.zeros_like(cur), np.zeros_like(row))
         self.load(cur, row)
         graph.replay()
+        self.release()
         if not all(torch.equal(a, b) for a, b in zip(eager, outputs)):
             log.warning("the captured forward does not give the eager bits: serving eagerly")
             return None
         return graph, outputs
+
+    def release(self):
+        """lean: return the cached blocks of finished forwards to the card (each stream and the graph keep their own)."""
+        if self.lean:
+            torch.cuda.synchronize()
+            torch.cuda.empty_cache()
 
     def load(self, cur: np.ndarray, row: np.ndarray) -> None:
         self.cur.copy_(torch.from_numpy(cur))
